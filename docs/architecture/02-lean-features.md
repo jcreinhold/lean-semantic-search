@@ -15,15 +15,17 @@ are traversed, how binders are scheduled, or how feature keys are encoded.
 | `GoalFeatures` | Computing the same semantic facts from an open proof goal's local context and target expression. |
 | `GoalElaboration` | Parsing the proof-goal request, asking `LeanCompat.selectGoalSnapshotWithSetup` for the selected goal, and passing it to `GoalFeatures`. |
 | `Json` | Command envelopes, version strings, request parsing helpers, and structured diagnostics. |
-| `Capability` | The declaration command entry point, `declarationFeatures`. |
+| `Capability` | The command entry points: `declarationResponse` and `declarationFeatures` for declarations, `proofGoalResponse` for proof goals. |
+| `Driver` | The program a host runs: reading the request, installing its search path, answering both commands, and printing the reply. `LeanSemanticSearchDriver.lean`, outside the library, holds the `main` that `lean --run` calls. |
 
 The split follows information ownership, not algorithm steps. Source elaboration and proof-goal selection are together
 because they share source maps, info trees, and metavariable contexts. Feature assignment is separate because
 declaration and proof-goal extraction both use it.
 
-Search-path construction belongs to the host. `Capability.declarationFeatures` imports against Lean's current module
-search path, and `GoalElaboration.runWithSetup` uses the Lake module setup the host passes. Neither initializes the
-search path or rebuilds it from the process environment.
+Search-path construction belongs to the host. The host names the roots in the driver's request, and `Driver` installs
+them as given. The declaration entry points import against Lean's current module search path, and
+`GoalElaboration.runWithSetup` uses the Lake module setup the host passes. None of them initializes the search path or
+rebuilds it from the process environment.
 
 ## Declaration Features
 

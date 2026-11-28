@@ -9,7 +9,11 @@ but they must not interpret opaque feature keys.
 
 Declaration requests identify modules and optional declaration ids. Proof-goal requests carry source text plus a
 module/declaration/position selector, so Lean elaborates and extracts from expressions rather than from rendered goal
-text.
+text. Each declaration row names its module, full name and kind.
+
+`DriverRequest` is the request a host writes for the Lean driver that `lean-semantic-search-runtime` ships, and
+`DriverReply::parse` reads the driver's standard output. That parse is the one check on a reply: each envelope must
+carry the command name and the versions this crate names.
 
 Expression traversal, key encoding, ranking policy, storage layout, duplicate-review workflow, and proof-agent response
 shaping all belong outside this crate.
@@ -22,7 +26,7 @@ lean-semantic-search-contract = "0.9"
 ```
 
 ```rust
-use lean_semantic_search_contract::{CommandResponse, DeclarationFeatureRow};
+use lean_semantic_search_contract::{DriverReply, DriverRequest};
 ```
 
 ## See also

@@ -1,40 +1,64 @@
 # Capability Contract
 
-A host runs this package's Lean code in its own supervised Lean process. It builds the package with
-`lean-semantic-search-runtime`, puts the built modules on `LEAN_PATH`, and calls the entry points below from its own
-Lean driver. This package owns the entry points, command names, versions, and JSON payload meanings. The host owns the
-process, import selection, and transport.
+A host answers a semantic search by running this package's driver as its own supervised Lean process. It builds the
+package with `lean-semantic-search-runtime`, runs the driver against the built modules, and reads the reply with
+`lean_semantic_search_contract::DriverReply::parse`. This package owns the driver, the entry points, command names,
+versions, and JSON payload meanings. The host owns the process and its limits, import selection, and transport.
+
+## The Driver
+
+The runtime's `driver()` is `LeanSemanticSearchDriver.lean` at the root of the built package, and its `module_dir()`
+holds the built modules. A host runs:
+
+```sh
+LEAN_PATH=<module_dir> LEAN_SYSROOT=<sysroot> <sysroot>/bin/lean --run <driver> SETUP REQUEST
+```
+
+`SETUP` is a file holding what `lake setup-file` printed for the goal's source file. `REQUEST` is a file holding the
+contract's `DriverRequest` as JSON:
+
+```json
+{
+  "roots": ["/project/.lake/build/lib/lean", "/toolchain/lib/lean"],
+  "goal": { "module": "My.Project.Module", "source_text": "...", "declaration": "t" },
+  "declarations": { "modules": [{ "module": "My.Project.Module", "origin": "workspace" }] }
+}
+```
+
+The driver installs `roots` as the module search path, in order. It then answers the proof-goal request with the setup,
+and the declaration request, and prints one line of JSON on standard output: an object whose `goal` and `declarations`
+fields hold the two response envelopes. A command's failure is an error diagnostic inside its envelope. Anything Lean or
+the commands print while they work goes to standard error. The driver exits nonzero, with a message on standard error,
+when it cannot answer at all: the command line lacks its two files, a file is missing, the request is over 16 MiB or is
+not a request, or `roots` is empty.
+
+`DriverReply::parse` is the one check on the reply. Each envelope must carry this contract's schema version, its
+command's name and version, and the feature version; `parse` reads these before any row. The driver does not check its
+own reply or bound its output. The host's limit on captured output bounds it.
 
 ## Entry Points
 
+A host with its own Lean driver calls these declarations instead; `LeanSemanticSearch.Driver.run` calls the two
+`Response` entry points.
+
 | Lean declaration | Type | Meaning |
 | --- | --- | --- |
-| `LeanSemanticSearch.Capability.declarationFeatures` | `String → IO String` | Answer one declaration feature request, given as JSON text, with a complete response envelope. |
-| `LeanSemanticSearch.GoalElaboration.runWithSetup` | `ModuleSetup → Json → IO (Except JsonSupport.Error (Array Json))` | Elaborate one proof-goal request's source with the module setup Lake selected for it, and return the proof-goal rows or a structured error. |
+| `LeanSemanticSearch.Capability.declarationResponse` | `Json → IO Json` | Answer one declaration feature request with a complete response envelope. |
+| `LeanSemanticSearch.Capability.declarationFeatures` | `String → IO String` | The same, for a request given as JSON text. |
+| `LeanSemanticSearch.Capability.proofGoalResponse` | `ModuleSetup → Json → IO Json` | Answer one proof-goal request, with the module setup Lake selected for its source, with a complete response envelope. |
+| `LeanSemanticSearch.GoalElaboration.runWithSetup` | `ModuleSetup → Json → IO (Except JsonSupport.Error (Array Json))` | Elaborate one proof-goal request's source with its module setup, and return the proof-goal rows or a structured error. |
 
-Hosts import `LeanSemanticSearch.Capability`, which imports both. `declarationFeatures` imports the requested modules
+Importing `LeanSemanticSearch.Capability` brings in all four. The declaration entry points import the requested modules
 from the current search path; the caller installs that path first.
 
 `runWithSetup` takes the setup that `lake setup-file` prints for the source file. It loads the setup's dynlibs and
 plugins and uses its imports, artifact map, options, package, and module mode. When one of these fails it returns an
 error; it never falls back to the source header or the search path, and it never calls `initSearchPath`. A setup for
-another module is a request error.
+another module is a request error. `runWithSetup` returns rows, not an envelope; `proofGoalResponse` wraps them with the
+`LeanSemanticSearch.JsonSupport` helpers.
 
-`runWithSetup` returns rows, not an envelope. Wrap them with the `LeanSemanticSearch.JsonSupport` helpers:
-
-```lean
-let command := JsonSupport.proofGoalCommand
-let version := JsonSupport.proofGoalFeatureCommandVersion
-let features := JsonSupport.semanticFeatureVersion
-let response :=
-  match ← GoalElaboration.runWithSetup setup request with
-  | .ok rows => JsonSupport.responseJson command version features rows #[]
-  | .error err => JsonSupport.errorResponseJson command version features err
-```
-
-`JsonSupport` also holds `schemaVersion`, `declarationCommand`, and `declarationFeatureCommandVersion`.
-`crates/contract` mirrors these strings as Rust constants; a host compares them with each response before using its
-rows.
+`JsonSupport` holds the schema version, the command names, and the version strings. `crates/contract` mirrors these
+strings as Rust constants, and `DriverReply::parse` compares them with each envelope before it reads a row.
 
 ## Feature Commands
 

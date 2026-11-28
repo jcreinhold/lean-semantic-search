@@ -4,8 +4,8 @@
 //! their own repositories. The crate owns the runtime payload, its source
 //! digest, cache materialization, the provenance sidecar, and the Lake build
 //! of the package's modules. Lake decides what is stale. Callers run Lean
-//! against the built modules; this crate starts no Lean process for them and
-//! chooses no imports.
+//! against the built modules, usually the package's driver; this crate starts
+//! no Lean process for them and chooses no imports.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,8 @@ const SIDECAR_FILE_NAME: &str = "semantic-search-runtime.json";
 const CACHE_SCHEMA_VERSION: u32 = 2;
 const PACKAGE_NAME: &str = "lean-semantic-search";
 const MATERIALIZED_PACKAGE_NAME: &str = "lean_semantic_search";
+/// The driver's run file at the package root. It imports the driver module.
+const DRIVER_FILE_NAME: &str = "LeanSemanticSearchDriver.lean";
 /// Limit on one Lake run, and on the wait for the cache entry's lock.
 #[cfg(unix)]
 const LAKE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -48,7 +50,7 @@ const LAKE_DETAIL_CHARS: usize = 2000;
 
 /// Digest of the runtime Lean payload, using the file-set rule in
 /// `lean/VENDORING.md`.
-pub const RUNTIME_SOURCE_DIGEST: &str = "568e220f0e2a39bfd824292da80be258b9350328095f8112d9685d1d38d17fd5";
+pub const RUNTIME_SOURCE_DIGEST: &str = "6bbf16f8f435f5899e7f1915e4ea48db63f8ff918324ba0232c777e83342eb91";
 /// Lean library and root module name owned by the runtime payload.
 pub const LIBRARY_NAME: &str = "LeanSemanticSearch";
 
@@ -84,11 +86,13 @@ pub struct SemanticSearchSourcePackageRequest {
 ///
 /// The paths come from a Lake build that finished, or from Lake's report that
 /// the modules are current. Put [`module_dir`](Self::module_dir) on
-/// `LEAN_PATH` to import the modules.
+/// `LEAN_PATH` to import the modules, and run [`driver`](Self::driver) to
+/// answer a search.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticSearchRuntime {
     package_root: PathBuf,
     module_dir: PathBuf,
+    driver: PathBuf,
     provenance: SemanticSearchRuntimeProvenance,
 }
 
@@ -104,6 +108,20 @@ impl SemanticSearchRuntime {
     /// [`package_root`](Self::package_root).
     pub fn module_dir(&self) -> &Path {
         &self.module_dir
+    }
+
+    /// The driver's run file, inside [`package_root`](Self::package_root).
+    ///
+    /// A host answers one search by running
+    /// `<lean_sysroot>/bin/lean --run <driver> SETUP REQUEST` with
+    /// [`module_dir`](Self::module_dir) on `LEAN_PATH` and `LEAN_SYSROOT` set
+    /// to the sysroot. `SETUP` is a file holding what `lake setup-file`
+    /// printed for the goal's source file; `REQUEST` is a file holding the
+    /// contract crate's `DriverRequest` as JSON. The driver prints one line
+    /// of JSON, which the contract crate's `DriverReply::parse` reads; it
+    /// exits nonzero with a message on standard error when it cannot answer.
+    pub fn driver(&self) -> &Path {
+        &self.driver
     }
 
     /// Provenance recorded beside the package.
@@ -322,9 +340,11 @@ fn run_in_package(
             &package_root.join(".lake/build/lib/lean"),
             "find built semantic-search modules",
         )?;
+        let driver = package_root.join(DRIVER_FILE_NAME);
         Ok(SemanticSearchRuntime {
             package_root,
             module_dir,
+            driver,
             provenance,
         })
     })
@@ -461,6 +481,8 @@ fn source_package_request(
             "lake-manifest.json",
             "LeanSemanticSearch.lean",
             "LeanSemanticSearch/Capability.lean",
+            "LeanSemanticSearch/Driver.lean",
+            DRIVER_FILE_NAME,
             "README.md",
             "VENDORING.md",
             "LICENSE-APACHE",
@@ -708,6 +730,8 @@ mod tests {
                 .join("LeanSemanticSearch/Capability.lean")
                 .is_file()
         );
+        assert!(package.project_root.join(super::DRIVER_FILE_NAME).is_file());
+        assert!(package.project_root.join("LeanSemanticSearch/Driver.lean").is_file());
         assert!(!package.project_root.join("Main.lean").exists());
         assert!(!package.project_root.join("LeanSemanticSearchTest.lean").exists());
         assert!(!package.project_root.join("LeanSemanticSearchTest").exists());
@@ -822,6 +846,11 @@ mod tests {
         let current = fake_sysroot(temp.path(), "mkdir -p .lake/build/lib/lean && exit 0")?;
         let runtime = super::open(runtime_build(temp.path(), current)).map_err(|error| error.to_string())?;
         assert!(runtime.module_dir().starts_with(runtime.package_root()));
+        assert_eq!(
+            runtime.driver(),
+            runtime.package_root().join("LeanSemanticSearchDriver.lean")
+        );
+        assert!(runtime.driver().is_file());
         let log = read_string(&runtime.package_root().join(super::LAKE_LOG_FILE_NAME))?;
         assert!(log.is_empty());
 

@@ -31,6 +31,7 @@ require_cmd cargo
 compare_file lean/lakefile.lean lakefile.lean
 compare_file lean/lake-manifest.json lake-manifest.json
 compare_file lean/LeanSemanticSearch.lean LeanSemanticSearch.lean
+compare_file lean/LeanSemanticSearchDriver.lean LeanSemanticSearchDriver.lean
 compare_file lean/README.md README.md
 compare_file lean/VENDORING.md VENDORING.md
 compare_file LICENSE-APACHE LICENSE-APACHE
@@ -46,6 +47,8 @@ for required in \
 	lake-manifest.json \
 	LeanSemanticSearch.lean \
 	LeanSemanticSearch/Capability.lean \
+	LeanSemanticSearch/Driver.lean \
+	LeanSemanticSearchDriver.lean \
 	README.md \
 	VENDORING.md \
 	LICENSE-APACHE \
@@ -83,6 +86,8 @@ for required in \
 	runtime/lake-manifest.json \
 	runtime/LeanSemanticSearch.lean \
 	runtime/LeanSemanticSearch/Capability.lean \
+	runtime/LeanSemanticSearch/Driver.lean \
+	runtime/LeanSemanticSearchDriver.lean \
 	runtime/README.md \
 	runtime/VENDORING.md \
 	runtime/LICENSE-APACHE \

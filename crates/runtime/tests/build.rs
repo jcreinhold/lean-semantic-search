@@ -1,8 +1,12 @@
-//! Opt-in end-to-end build check for the packaged semantic runtime.
+//! Opt-in end-to-end check for the packaged semantic runtime: build it, open
+//! it, and run its driver as a host does.
 
 #![cfg(unix)]
 
-use lean_semantic_search_runtime::{Error, SemanticSearchRuntimeBuild, build, open};
+use lean_semantic_search_contract::{
+    DeclarationFeatureRequest, DeclarationKind, DriverReply, DriverRequest, ModuleSpec, ProofGoalFeatureRequest,
+};
+use lean_semantic_search_runtime::{Error, SemanticSearchRuntime, SemanticSearchRuntimeBuild, build, open};
 use std::path::{Path, PathBuf};
 
 // Until the complete operation succeeds, even unwinding keeps the cache, so a
@@ -101,6 +105,59 @@ fn successful_build_check_removes_cache() -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// Run the shipped driver as a host does, on a goal in a source file with no
+/// imports and on one of the runtime's own modules, and read its reply with
+/// the contract's check.
+fn run_driver(sysroot: &Path, runtime: &SemanticSearchRuntime, scratch: &Path) -> Result<DriverReply, String> {
+    let setup = scratch.join("setup.json");
+    let request = scratch.join("request.json");
+    let body = DriverRequest {
+        roots: vec![runtime.module_dir().to_path_buf(), sysroot.join("lib/lean")],
+        goal: ProofGoalFeatureRequest {
+            module: "DriverCheck".to_owned(),
+            source_text: "theorem driverCheck (p : Prop) (hp : p) : p := by\n  exact hp\n".to_owned(),
+            file_label: Some("DriverCheck.lean".to_owned()),
+            declaration: Some("driverCheck".to_owned()),
+            position: None,
+            namespace: None,
+        },
+        declarations: DeclarationFeatureRequest {
+            modules: vec![ModuleSpec {
+                module: "LeanSemanticSearch.Json".to_owned(),
+                origin: None,
+            }],
+            declaration_ids: Vec::new(),
+        },
+    };
+    // A Lake setup with no imports, artifacts, plugins or options, so the
+    // source's implicit `Init` import comes from the request's roots.
+    let setup_json =
+        r#"{"name":"DriverCheck","isModule":false,"importArts":{},"dynlibs":[],"plugins":[],"options":{}}"#;
+    let body = serde_json::to_vec(&body).map_err(|error| format!("encode the request: {error}"))?;
+    std::fs::create_dir_all(scratch).map_err(|error| format!("create {}: {error}", scratch.display()))?;
+    for (path, bytes) in [(&setup, setup_json.as_bytes()), (&request, body.as_slice())] {
+        std::fs::write(path, bytes).map_err(|error| format!("write {}: {error}", path.display()))?;
+    }
+    let output = std::process::Command::new(sysroot.join("bin/lean"))
+        .arg("--run")
+        .arg(runtime.driver())
+        .arg(&setup)
+        .arg(&request)
+        .env("LEAN_PATH", runtime.module_dir())
+        .env("LEAN_SYSROOT", sysroot)
+        .current_dir(scratch)
+        .output()
+        .map_err(|error| format!("run the driver: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "the driver failed with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    DriverReply::parse(&output.stdout).map_err(|error| error.to_string())
+}
+
 #[test]
 #[ignore = "requires an explicit Lean sysroot"]
 fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::Error>> {
@@ -112,11 +169,11 @@ fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::E
     }
     let toolchain = std::env::var("LEAN_SEMANTIC_SEARCH_RUNTIME_TOOLCHAIN")
         .unwrap_or_else(|_| "leanprover/lean4:v4.36.0".to_owned());
-    with_build_cache(tempfile::tempdir()?, |cache_root| {
+    let reply = with_build_cache(tempfile::tempdir()?, |cache_root| {
         let input = SemanticSearchRuntimeBuild {
             cache_root: cache_root.to_path_buf(),
             toolchain_label: toolchain.clone(),
-            lean_sysroot: sysroot,
+            lean_sysroot: sysroot.clone(),
         };
         let unbuilt = open(input.clone());
         assert!(
@@ -140,13 +197,34 @@ fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::E
         assert_eq!(cold, opened);
         assert!(cold.module_dir().starts_with(cold.package_root()));
         assert!(cold.module_dir().join("LeanSemanticSearch.olean").is_file());
+        assert!(cold.module_dir().join("LeanSemanticSearch/Driver.olean").is_file());
         println!(
             "semantic_runtime_build toolchain={toolchain} cold_ms={} warm_ms={} open_ms={}",
             cold_elapsed.as_millis(),
             warm_elapsed.as_millis(),
             open_elapsed.as_millis()
         );
-        Ok(())
-    })?;
+
+        let driver_start = std::time::Instant::now();
+        let reply = run_driver(&sysroot, &opened, &cache_root.join("driver-check"));
+        println!("semantic_runtime_driver ms={}", driver_start.elapsed().as_millis());
+        Ok(reply)
+    })??;
+    assert!(
+        !reply.goal.rows.is_empty(),
+        "the driver found no goal: {:?}",
+        reply.goal.diagnostics
+    );
+    assert!(
+        reply
+            .declarations
+            .rows
+            .iter()
+            .any(|row| row.name == "LeanSemanticSearch.JsonSupport.schemaVersion"
+                && row.module == "LeanSemanticSearch.Json"
+                && row.kind == DeclarationKind::Definition),
+        "the driver did not report the runtime's own declarations: {:?}",
+        reply.declarations.diagnostics
+    );
     Ok(())
 }

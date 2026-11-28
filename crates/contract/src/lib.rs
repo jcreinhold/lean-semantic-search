@@ -5,9 +5,17 @@
 //! downstream report policy. Opaque keys are equality tokens: callers may
 //! store and compare them under their matching version fields, but must not
 //! interpret their bytes.
+//!
+//! [`DriverRequest`] and [`DriverReply`] are the request and reply of the Lean
+//! driver the runtime crate ships; [`DriverReply::parse`] is the one check on
+//! a reply.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+mod driver;
+
+pub use driver::{DriverReply, DriverRequest, ReplyError};
 
 /// Version of the command response envelope.
 pub const CAPABILITY_SCHEMA_VERSION: &str = "lean-semantic-search.capability.v1";

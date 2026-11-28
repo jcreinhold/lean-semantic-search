@@ -87,19 +87,21 @@ steps:
 - `RoleFeatures`: role assignment, broad-head/low-signal marking, private role-key encoding.
 - `Hashing`: the one stable hash behind every opaque key; changing it changes every emitted key.
 - `LeanCompat`: the only code that names volatile Lean internals: module import, declaration enumeration,
-  private/generated filtering, source-range lookup, source elaboration, and tactic goal selection.
+  private/generated filtering, kind lookup, source-range lookup, source elaboration, and tactic goal selection.
 - `ModuleExtraction`: declaration request parsing.
 - `DeclarationFeatures`: combines accepted declarations with fingerprints + role features.
 - `GoalFeatures` / `GoalElaboration`: same semantic facts from an open proof goal. `GoalElaboration` parses the request;
   elaboration and goal selection stay together in `LeanCompat.Frontend` because they share source maps, info trees, and
   metavariable contexts.
 - `Json`: command envelopes, version strings, request parsing, structured diagnostics.
-- `Capability`: `declarationFeatures`, the declaration command entry point hosts call; it imports `GoalElaboration` so
-  hosts reach `runWithSetup` through one import.
+- `Capability`: the command entry points, `declarationResponse`, `declarationFeatures` and `proofGoalResponse`; it
+  imports `GoalElaboration` so hosts reach `runWithSetup` through one import.
+- `Driver`: the program hosts run. `lean/LeanSemanticSearchDriver.lean`, outside the library glob and shipped in the
+  runtime payload, holds the `main` that `lean --run` calls.
 
 **Rust crates (`crates/`)**:
-- `contract`: stable serde DTOs, opaque keys, diagnostics, version constants, response envelopes. The cross-repository
-  JSON contract.
+- `contract`: stable serde DTOs, opaque keys, diagnostics, version constants, response envelopes, and the driver's
+  request and reply. `DriverReply::parse` is the one check on a driver reply. The cross-repository JSON contract.
 - `retrieval`: storage-neutral semantic candidate generation over feature rows. Hides ranking weights, rarity weighting,
   fanout/posting limits, broad-head pruning, and the multi-lane bounded top-k. Callers see ranked candidates +
   feature-family explanations + diagnostics, never postings, heaps, composite scores, or raw keys. Ranks over a `Corpus`
@@ -110,14 +112,15 @@ steps:
 - `runtime`: ships the Lean package to hosts. Hides the payload under `crates/runtime/runtime/` (a copy of the runtime
   subset of `lean/`), its source digest, cache materialization, and the `lake build` it runs. `build` builds the
   package; `open` asks Lake, with `--no-build`, whether the modules are current. Hosts build before they serve, then
-  open, and get the package root, the built module directory, and provenance. A change to a payload file under `lean/`
-  must be copied there and the digest recomputed; see `lean/VENDORING.md`.
+  open, and get the package root, the built module directory, the driver's run file, and provenance. A change to a
+  payload file under `lean/` must be copied there and the digest recomputed; see `lean/VENDORING.md`.
 
 **The Lean definitions and Rust constants must stay in lockstep.** The command names and versions in
 `crates/contract/src/lib.rs` match their Lean mirrors in `Json.lean` and `Canonical.version`, and the JSON shapes the
-entry points emit match its DTOs. Changing a command name, payload shape, or version on one side requires updating the
-other and the contract doc. Hosts call `Capability.declarationFeatures` and `GoalElaboration.runWithSetup` by name, so
-renaming either is a breaking change.
+entry points and the driver read and write match its DTOs. Changing a command name, payload shape, or version on one
+side requires updating the other and the contract doc. Hosts run `LeanSemanticSearchDriver.lean` by path and may call
+the `Capability` entry points and `GoalElaboration.runWithSetup` by name, so moving or renaming any of them is a
+breaking change.
 
 ## Boundary rules
 

@@ -379,6 +379,73 @@ private unsafe def testDuplicateJsonKeys : IO Unit := do
       LeanSemanticSearch.JsonSupport.declarationCommand
       LeanSemanticSearch.JsonSupport.declarationFeatureCommandVersion
 
+-- The driver answers both commands in one run and prints one line of JSON. The
+-- request's roots become the module search path: without the fixtures on it,
+-- the declaration command reports an import failure inside its envelope.
+private unsafe def testDriver : IO Unit := do
+  let searchPath ← searchPathRef.get
+  let declarations :=
+    Json.mkObj [("modules", Json.arr #[Json.mkObj [("module", Json.str "LeanSemanticSearchTest.Fixtures")]])]
+  let request (roots : List System.FilePath) : Json :=
+    Json.mkObj
+      [ ("roots", toJson (roots.map toString))
+      , ("goal", goalRequest proofGoalSource "goalFeatureSource")
+      , ("declarations", declarations)
+      ]
+  IO.FS.withTempDir fun dir => do
+    let setupPath := dir / "setup.json"
+    IO.FS.writeFile setupPath (toJson goalSetup).compress
+    let runDriver (name : String) (request : Json) : IO String := do
+      let requestPath := dir / name
+      IO.FS.writeFile requestPath request.compress
+      let out ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+      try
+        IO.withStdout (IO.FS.Stream.ofBuffer out) <|
+          LeanSemanticSearch.Driver.main [setupPath.toString, requestPath.toString]
+      finally
+        searchPathRef.set searchPath
+      let some text := String.fromUTF8? (← out.get).data | fail "the driver printed text that is not UTF-8"
+      pure text
+
+    let text ← runDriver "request.json" (request searchPath)
+    require ((text.splitOn "\n") matches [_, ""]) s!"the driver must print one line of JSON, not:\n{text}"
+    let reply ← parseJson text
+    let goal ← objField reply "goal"
+    require
+      ((← strField goal "command") == LeanSemanticSearch.JsonSupport.proofGoalCommand)
+      "the driver's goal reply must be a proof-goal envelope"
+    require (!(← arrField goal "rows").isEmpty) "the driver should find the goal"
+    let found ← objField reply "declarations"
+    require
+      ((← strField found "command_version") == LeanSemanticSearch.JsonSupport.declarationFeatureCommandVersion)
+      "the driver's declaration reply must be a declaration envelope"
+    require (!(← arrField found "rows").isEmpty) "the driver should find the fixture declarations"
+
+    let elsewhere ← objField (← parseJson (← runDriver "elsewhere.json" (request [dir]))) "declarations"
+    require (← arrField elsewhere "rows").isEmpty "the fixtures are not on the request's roots"
+    let some diagnostic := (← arrField elsewhere "diagnostics")[0]?
+      | fail "a module missing from the roots must leave a diagnostic"
+    require
+      ((← strField diagnostic "code") == "lean_semantic_search.import.failed")
+      "a module missing from the roots must be an import failure"
+
+    let refusal ←
+      try
+        discard <| runDriver "empty.json" (request [])
+        pure none
+      catch error =>
+        pure (some error.toString)
+    require
+      (refusal.any fun message => message.contains "roots")
+      s!"the driver must refuse a request without roots, not answer {refusal}"
+    let usage ←
+      try
+        LeanSemanticSearch.Driver.main []
+        pure false
+      catch _ =>
+        pure true
+    require usage "the driver must refuse a command line without its two files"
+
 unsafe def main (_args : List String) : IO UInt32 := do
   Lean.enableInitializersExecution
   initSearchPath (← getBuildDir)
@@ -394,6 +461,7 @@ unsafe def main (_args : List String) : IO UInt32 := do
   testProofGoalSeesTheHeader
   testDiagnostics
   testDuplicateJsonKeys
+  testDriver
   pure 0
 
 end LeanSemanticSearchTest

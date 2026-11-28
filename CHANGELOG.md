@@ -10,6 +10,19 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+### Added
+
+- The runtime ships a Lean driver. A host runs `lean --run <driver> SETUP REQUEST` with the built modules on
+  `LEAN_PATH`, where `SemanticSearchRuntime::driver()` names the run file, `SETUP` holds what `lake setup-file` printed
+  for the goal's source file, and `REQUEST` holds a `DriverRequest`. The driver installs the request's roots as the
+  module search path, answers the proof-goal and declaration requests, and prints both envelopes as one line of JSON.
+  `lake build LeanSemanticSearch` compiles it with the rest of the library.
+- `DriverRequest`, `DriverReply` and `ReplyError` in the contract. `DriverReply::parse` reads the driver's output and is
+  the one check on it: each envelope must carry the contract's schema, command and feature versions. The driver does not
+  check its own reply or bound its output; the host's capture limit bounds it.
+- `Capability.declarationResponse` and `Capability.proofGoalResponse`, which answer the two commands with complete
+  envelopes from parsed JSON.
+
 ### Changed
 
 - Breaking: each declaration row (`FeatureRow`) carries `module`, the module that defines the declaration; `name`, its

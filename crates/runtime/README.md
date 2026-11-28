@@ -4,12 +4,14 @@ Package-owned runtime for the `LeanSemanticSearch` Lean package.
 
 This crate ships the runtime Lean payload, materializes it under a caller-owned cache root for a requested Lean
 toolchain, writes the downstream `lean-toolchain`, and runs `lake build LeanSemanticSearch` with an explicit Lean
-sysroot. It returns the package root, the directory of built `.olean` files, and the package provenance. Lake decides
-what is stale.
+sysroot. It returns the package root, the directory of built `.olean` files, the driver's run file, and the package
+provenance. Lake decides what is stale.
 
 It deliberately does not start Lean processes, choose imports, rank proof candidates, expose raw feature keys, or expose
-the runtime file manifest. Hosts such as `lean-host-mcp` put the returned module directory on `LEAN_PATH` for their own
-supervised Lean processes.
+the runtime file manifest. Hosts such as `lean-host-mcp` run the driver in their own supervised Lean process, with the
+module directory on `LEAN_PATH`;
+[the capability contract](https://github.com/jcreinhold/lean-semantic-search/blob/main/docs/architecture/01-capability-contract.md)
+gives its command line, request and reply.
 
 ## Use It
 
@@ -27,7 +29,9 @@ let input = SemanticSearchRuntimeBuild {
 build(input.clone(), || false)?;
 // While serving:
 let runtime = open(input)?;
+// Run `lean --run <driver> SETUP REQUEST` with `lean_path` on `LEAN_PATH`.
 let lean_path = runtime.module_dir();
+let driver = runtime.driver();
 # Ok::<(), lean_semantic_search_runtime::Error>(())
 ```
 
@@ -52,13 +56,14 @@ The packaged payload lives under `runtime/` and mirrors the runtime subset of th
 - `lake-manifest.json`
 - `LeanSemanticSearch.lean`
 - `LeanSemanticSearch/**`
+- `LeanSemanticSearchDriver.lean`, the file a host passes to `lean --run`
 - `README.md`
 - `VENDORING.md`
 - `LICENSE-APACHE`
 - `LICENSE-MIT`
 
-It excludes test modules, executable drivers, build outputs, and the upstream `lean/lean-toolchain`. Downstream
-materialization always generates a fresh `lean-toolchain` from the caller's requested toolchain label.
+It excludes test modules, the test executable's `Main.lean`, build outputs, and the upstream `lean/lean-toolchain`.
+Downstream materialization always generates a fresh `lean-toolchain` from the caller's requested toolchain label.
 
 Materialization renames the Lake package from `lean-semantic-search` to the plain identifier `lean_semantic_search`. The
 provenance still records the digest of the payload before the rename.
@@ -75,7 +80,8 @@ scripts/check-runtime-vendoring.sh
 
 The ignored `build_and_open_against_explicit_sysroot` integration test needs an absolute
 `LEAN_SEMANTIC_SEARCH_RUNTIME_SYSROOT`. Against one temporary cache it checks that `open` reports a needed build, then
-builds cold and warm, opens, and checks that all three return the same modules:
+builds cold and warm, opens, and checks that all three return the same modules. It then runs the driver as a host does,
+on a goal and on one of the runtime's own modules, and reads the reply with the contract's check:
 
 ```sh
 TMPDIR="$PWD/target/tmp" \
@@ -84,4 +90,4 @@ LEAN_SEMANTIC_SEARCH_RUNTIME_SYSROOT="$(lean --print-prefix)" \
 ```
 
 The normal Rust tests do not compile or load Lean; they run a fake `lake` script. A failed build keeps its cache for
-inspection.
+inspection; a failed driver run reports the driver's standard error.

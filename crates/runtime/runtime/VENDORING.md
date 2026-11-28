@@ -21,6 +21,7 @@ Include these upstream paths:
 - `lean/lake-manifest.json`
 - `lean/LeanSemanticSearch.lean`
 - `lean/LeanSemanticSearch/**`
+- `lean/LeanSemanticSearchDriver.lean`, the file a host passes to `lean --run`
 - `lean/README.md`
 - `lean/VENDORING.md`
 - `LICENSE-APACHE`
@@ -53,9 +54,10 @@ it from the repository root:
     lean/lake-manifest.json \
     lean/LeanSemanticSearch.lean \
     'lean/LeanSemanticSearch/**' \
+    lean/LeanSemanticSearchDriver.lean \
     LICENSE-APACHE \
     LICENSE-MIT
 } | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256
 ```
 
-`runtime_source_digest`: `568e220f0e2a39bfd824292da80be258b9350328095f8112d9685d1d38d17fd5`
+`runtime_source_digest`: `6bbf16f8f435f5899e7f1915e4ea48db63f8ff918324ba0232c777e83342eb91`
