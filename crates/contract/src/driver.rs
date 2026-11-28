@@ -181,7 +181,7 @@ mod tests {
                 "low_signal_markers": []
             }])),
             "declarations": envelope(DECLARATION_FEATURES_COMMAND, DECLARATION_FEATURE_COMMAND_VERSION, &json!([{
-                "declaration_id": "lean-host-mcp:Example.Basic:Example.add_comm",
+                "declaration_id": "workspace:Example.Basic:Example.add_comm",
                 "module": "Example.Basic",
                 "name": "Example.add_comm",
                 "kind": "theorem",
@@ -255,7 +255,7 @@ mod tests {
         *declarations = envelope(
             DECLARATION_FEATURES_COMMAND,
             "declaration_features.v1",
-            &json!([{ "declaration_id": "lean-host-mcp:Example.Basic:Example.add_comm" }]),
+            &json!([{ "declaration_id": "workspace:Example.Basic:Example.add_comm" }]),
         );
         let error = DriverReply::parse(&bytes(&value)?)
             .err()
@@ -307,7 +307,7 @@ mod tests {
             declarations: DeclarationFeatureRequest {
                 modules: vec![ModuleSpec {
                     module: "Example.Basic".to_owned(),
-                    origin: Some("lean-host-mcp".to_owned()),
+                    origin: Some("workspace".to_owned()),
                 }],
                 declaration_ids: Vec::new(),
             },
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(value.pointer("/goal/module"), Some(&json!("Example.Basic")));
         assert_eq!(
             value.get("declarations"),
-            Some(&json!({ "modules": [{ "module": "Example.Basic", "origin": "lean-host-mcp" }] }))
+            Some(&json!({ "modules": [{ "module": "Example.Basic", "origin": "workspace" }] }))
         );
         Ok(())
     }

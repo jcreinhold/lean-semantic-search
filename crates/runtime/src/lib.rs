@@ -48,7 +48,7 @@ const LAKE_DETAIL_CHARS: usize = 2000;
 
 /// Digest of the runtime Lean payload, using the file-set rule in
 /// `lean/VENDORING.md`.
-pub const RUNTIME_SOURCE_DIGEST: &str = "6bbf16f8f435f5899e7f1915e4ea48db63f8ff918324ba0232c777e83342eb91";
+pub const RUNTIME_SOURCE_DIGEST: &str = "d6d26e0f868e3b7aa7690d13e0d3e2278d427847dbc4a9431bed7ec8f4eba3c4";
 /// Lean library and root module name owned by the runtime payload.
 pub const LIBRARY_NAME: &str = "LeanSemanticSearch";
 
@@ -73,9 +73,8 @@ pub struct SemanticSearchRuntimeBuild {
 
 /// Request to materialize the packaged runtime as a Lake source package.
 ///
-/// This exists for downstream Lake projects, such as `lean-dup`, that
-/// `require` `LeanSemanticSearch` and build it themselves. It does not build
-/// the package.
+/// This exists for Lake projects that `require` `LeanSemanticSearch` and
+/// build it themselves. It does not build the package.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticSearchSourcePackageRequest {
     /// Caller-owned cache root.

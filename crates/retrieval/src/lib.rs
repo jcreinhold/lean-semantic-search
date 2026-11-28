@@ -44,7 +44,7 @@ pub use merge::{LexicalHit, MergedHit, NameMatch, merge_hits};
 pub use plan::Anchor;
 
 /// Rank one anchor against a slice of corpora, merged into a single bounded,
-/// ranked candidate list.
+/// ranked candidate list of at most twice `limit` candidates.
 ///
 /// Single-corpus retrieval is the one-element case:
 /// `retrieve_across(&[&index], &anchor, limit)`. Each corpus weights by its own
@@ -75,7 +75,8 @@ pub const RETRIEVAL_POLICY_VERSION: &str = policy::POLICY_VERSION;
 pub struct Retrieval {
     /// Calibration identity; always [`RETRIEVAL_POLICY_VERSION`] for this build.
     pub policy_version: String,
-    /// Candidates ordered best-first and bounded by the requested limit.
+    /// Candidates, best first. Each of the two lanes keeps its best `limit`,
+    /// and this is their union, so it holds at most twice `limit`.
     pub candidates: Vec<Candidate>,
     /// Structured retrieval diagnostics.
     pub diagnostics: Vec<Diagnostic>,

@@ -10,8 +10,7 @@ envelopes as one line of JSON.
 The host owns the process: it chooses the search path, passes the Lake module
 setup of the goal's source file, bounds the run's time and output, and checks
 the reply with `lean_semantic_search_contract::DriverReply::parse`. This module
-owns the request and reply shapes, which
-`docs/architecture/01-capability-contract.md` records.
+owns the request and reply shapes, which `docs/architecture.md` records.
 -/
 
 namespace LeanSemanticSearch.Driver

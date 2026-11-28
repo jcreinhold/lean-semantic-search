@@ -2,9 +2,8 @@
 //!
 //! These exercise the public surface only: build an index from synthetic
 //! contract rows, retrieve from a declaration or proof-goal anchor, and assert
-//! on ranks, family explanations, and diagnostics. They stand in for the
-//! retrieval behavior that previously lived inside `lean-dup`, without any of
-//! its storage or duplicate-audit concerns.
+//! on ranks, family explanations, and diagnostics, with no storage or caller
+//! policy.
 
 use lean_semantic_search_contract::{
     DeclarationFeatureRow, DeclarationKind, Fingerprints, OpaqueFeatureKey, ProofGoalFeatureRow, RoleFeature,

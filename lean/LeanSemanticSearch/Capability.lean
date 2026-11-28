@@ -10,7 +10,7 @@ command with a complete JSON envelope. Proof-goal features need the Lake module
 setup of their source: `proofGoalResponse` takes it and answers with a complete
 envelope, and `GoalElaboration.runWithSetup`, which this module imports, returns
 the bare rows. This package owns the command names, versions, and payloads;
-`docs/architecture/01-capability-contract.md` records them.
+`docs/architecture.md` records them.
 -/
 
 namespace LeanSemanticSearch.Capability

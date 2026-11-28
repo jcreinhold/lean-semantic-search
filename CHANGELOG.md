@@ -43,6 +43,11 @@ must have a corresponding `## [X.Y.Z]` section here.
   with the test that checks it. The notes under `docs/architecture/` are gone, and the crate READMEs link to its
   sections.
 
+### Fixed
+
+- The doc of `Retrieval::candidates` said the requested limit bounds it. Each of the two lanes keeps its best `limit`,
+  so it holds at most twice `limit`; the docs of `candidates` and `retrieve_across` now say so.
+
 ## [0.9.0]
 
 ### Changed
