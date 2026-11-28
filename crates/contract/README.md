@@ -10,7 +10,7 @@ versions, but never reads meaning into them.
 
 ```toml
 [dependencies]
-lean-semantic-search-contract = "0.10"
+lean-semantic-search-contract = "0.11"
 ```
 
 ```rust

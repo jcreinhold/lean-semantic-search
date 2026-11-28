@@ -12,7 +12,7 @@ abbrev leanSemanticSearchLeanOptions : Array LeanOption := #[
 ]
 
 package «lean-semantic-search» where
-  version := v!"0.10.0"
+  version := v!"0.11.0"
 
 @[default_target]
 lean_lib LeanSemanticSearch where

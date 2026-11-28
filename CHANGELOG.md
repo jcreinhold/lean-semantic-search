@@ -10,6 +10,8 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+## [0.11.0]
+
 ### Changed
 
 - Breaking: builds against lean-rs 0.14 (`lean-toolchain` 0.14.0); `cargo deny` refuses older lean-rs crates.
