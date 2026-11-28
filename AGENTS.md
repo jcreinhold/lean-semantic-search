@@ -29,6 +29,7 @@ TMPDIR="$PWD/target/tmp" LEAN_SEMANTIC_SEARCH_RUNTIME_SYSROOT="$(lean --print-pr
 mdwright fmt --check README.md AGENTS.md docs/architecture.md crates/*/README.md lean/README.md lean/VENDORING.md
 taplo fmt --check
 cargo deny check
+scripts/check-lake-native.sh                 # shipped code reads no Lake file (needs rg)
 
 # Every release gate in one run
 TMPDIR="$PWD/target/tmp" ELAN_TOOLCHAIN="$(cat lean/lean-toolchain)" scripts/prerelease.sh
@@ -40,13 +41,14 @@ takes seconds or minutes, and keeps the cache of a failed run for you to read. T
 than stops it until about 4 minutes.
 
 Use stable Rust, and the Lean toolchain in `lean/lean-toolchain` visible to `lake`; the versions table in `README.md`
-gives the Rust floor. If `lake`, `mdwright`, `taplo` or `cargo-deny` is missing, record the exact command failure rather
-than work around it.
+gives the Rust floor. If `lake`, `mdwright`, `taplo`, `cargo-deny` or `rg` is missing, record the exact command failure
+rather than work around it.
 
 ## Rules for changes
 
 - Put a change in the lowest part that owns its inputs, by the table in `docs/architecture.md`. When one Lake command
-  answers a question, ask Lake. Name no host in code, tests or docs.
+  answers a question, ask Lake: `scripts/check-lake-native.sh` fails when shipped code reads a Lake file, and its header
+  names the one exception. Name no host in code, tests or docs.
 - Add nothing a caller does not need yet. Make a crate only to hide a decision. Prefer concrete private modules over
   traits until two real implementations exist, as they do for `Corpus`.
 - Keep Lean and Rust in lockstep. A change to a command name, a JSON shape or an algorithm moves its version on both

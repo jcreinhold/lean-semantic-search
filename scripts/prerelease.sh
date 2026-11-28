@@ -4,15 +4,15 @@
 # This is the local mirror of `.github/workflows/release.yml`: it runs
 # the same gates as the `verify` job (fmt, clippy, rustdoc, nextest,
 # cargo-deny, lake build/test, runtime vendoring) plus the `publish` job's preflight checks
-# (tag/version ↔ CHANGELOG consistency and verified workspace packaging), and the docs/toml policy checks `ci.yml` runs
-# (actionlint, mdwright, taplo). Run it before tagging a `vX.Y.Z`
+# (tag/version ↔ CHANGELOG consistency and verified workspace packaging), and the policy checks `ci.yml` runs
+# (actionlint, mdwright, taplo, the Lake-native check). Run it before tagging a `vX.Y.Z`
 # release so CI surprises become local failures.
 #
 # Unlike the FFI-heavy sibling crates, the Rust crates here have no link
 # to Lean — there is no LEAN_SYSROOT/LD_LIBRARY_PATH wiring. The Lean
 # package builds independently via `lake`, pinned by `lean/lean-toolchain`.
 #
-# Optional tools (actionlint, taplo, mdwright) are skipped with a notice
+# Optional tools (actionlint, taplo, mdwright, rg) are skipped with a notice
 # when absent rather than failing the run.
 #
 # Usage:
@@ -202,6 +202,14 @@ if command -v mdwright >/dev/null 2>&1; then
 else
 	log_warn "mdwright not installed; skipping (install: cargo binstall mdwright)"
 	SKIPPED+=("mdwright fmt --check")
+fi
+
+if command -v rg >/dev/null 2>&1; then
+	run_gate "scripts/check-lake-native.sh" \
+		scripts/check-lake-native.sh
+else
+	log_warn "rg not installed; skipping the Lake-native check (install: cargo install ripgrep)"
+	SKIPPED+=("scripts/check-lake-native.sh")
 fi
 
 # -- verify all package tarballs (requires published external dependencies) ---

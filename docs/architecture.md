@@ -19,7 +19,7 @@ how a host shows results.
 | Bounded | Each retrieval lane keeps at most `limit` candidates, a key too many declarations carry is skipped, and the caller's timeout stops each `lake build` | `bounded_top_k_records_saturation_without_panicking`, `high_fanout_role_postings_are_pruned_with_stable_diagnostics`, `the_callers_timeout_stops_a_running_lake` |
 | Deterministic | The same rows and anchor give the same ranks in any corpus order, and a statement's keys stay fixed within one version | `ties_break_on_declaration_id`, `fan_out_merges_candidates_from_every_corpus`, `testGoldenFingerprints` |
 | Contained | Each `lake build` runs in its own process group, and a timeout or cancel stops the group | `cancellation_stops_a_running_lake`, `the_callers_timeout_stops_a_running_lake` |
-| Lake-native | Lake decides what to build, whether the modules are current, and the import path; search reads only its own payload's manifest | `open_returns_current_modules_and_reports_a_needed_build` |
+| Lake-native | Lake decides what to build, whether the modules are current, and the import path; search reads only its own payload's manifest | `open_returns_current_modules_and_reports_a_needed_build`, `scripts/check-lake-native.sh` |
 
 ## Who owns what
 

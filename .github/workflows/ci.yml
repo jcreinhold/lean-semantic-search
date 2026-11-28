@@ -134,6 +134,16 @@ jobs:
       - name: runtime vendoring check
         run: scripts/check-runtime-vendoring.sh
 
+  lake-native:
+    name: Lake-native check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install ripgrep
+        run: command -v rg >/dev/null || { sudo apt-get update && sudo apt-get install -y ripgrep; }
+      - name: shipped code reads no Lake file
+        run: scripts/check-lake-native.sh
+
   policy:
     name: docs + toml policy
     runs-on: ubuntu-latest
