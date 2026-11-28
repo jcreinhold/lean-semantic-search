@@ -63,8 +63,9 @@ crate test; flag what they cannot.
   for the canonical version). If the diff changes a version on one side without the mirror **and** the versions table in
   `docs/architecture.md`, flag it. Two versions have no mirror by design: `RETRIEVAL_POLICY_VERSION` lives only in
   `retrieval`, and the role-key version only in Lean.
-- A change to retrieval's weights, limits or lanes that leaves `RETRIEVAL_POLICY_VERSION` where it was. No test checks
-  this, so you are the check.
+- An edited row in `PINNED` in `crates/retrieval/src/policy.rs`. A test fails when retrieval's weights, limits or lanes
+  match no row for `RETRIEVAL_POLICY_VERSION`, but editing the current row passes it without moving the version, so you
+  are the check for that.
 - Hosts run `LeanSemanticSearchDriver.lean` by path and call `Capability.declarationResponse`,
   `Capability.declarationFeatures`, `Capability.proofGoalResponse` and `GoalElaboration.runWithSetup` by name. A move,
   rename or signature change is a breaking change: flag it unless the diff also updates `docs/architecture.md` and adds

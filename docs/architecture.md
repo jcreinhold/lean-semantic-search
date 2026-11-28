@@ -268,8 +268,7 @@ than it shows.
 | Head roles share one family, constants keep their own, and labels match the serialized form | `heads_collapse_to_a_single_family`, `constants_keep_distinct_families`, `label_matches_serialized_form` |
 | Exact matches lead, then semantic hits, then the other lexical hits in input order; nothing drops | `exact_matches_lead_then_semantic_hits_then_the_rest`, `other_lexical_hits_keep_the_callers_order`, `every_small_input_merges_by_the_stated_order` |
 | Each name appears once, at its first sighting, with every sighting | `a_declaration_found_twice_appears_once_with_each_sighting`, `an_exact_match_brings_its_other_sightings_forward`, `a_repeated_semantic_name_keeps_its_first_rank`, `one_source_alone_keeps_its_order` |
-
-No test checks that a policy change moves `RETRIEVAL_POLICY_VERSION`; `AGENTS.md` makes it a rule.
+| The weights, limits and lanes match the row pinned for `RETRIEVAL_POLICY_VERSION` | `policy_values_match_the_row_for_their_version` |
 
 ## Runtime
 

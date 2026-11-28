@@ -113,6 +113,8 @@ if tokens_changed "$retrieval_version_re" "$file"; then
   sync instead:
     - crates/retrieval/src/policy.rs (POLICY_VERSION) and the
       RETRIEVAL_POLICY_VERSION re-export
+    - a new row in PINNED, in the tests of policy.rs, with the new
+      version's values; leave the old rows as they are
     - CHANGELOG.md and "Retrieval" in docs/architecture.md
 EOF
 	)")

@@ -54,8 +54,9 @@ rather than work around it.
 - Keep Lean and Rust in lockstep. A change to a command name, a JSON shape or an algorithm moves its version on both
   sides in one commit: the constants in `crates/contract/src/lib.rs`, and their mirrors in `Json.lean` and
   `Canonical.version`.
-- A change to retrieval's weights, limits or lanes moves `RETRIEVAL_POLICY_VERSION`. No test enforces this, so check it
-  in review.
+- A change to retrieval's weights, limits or lanes moves `RETRIEVAL_POLICY_VERSION` and adds a row for the new version
+  to `PINNED` in `crates/retrieval/src/policy.rs`; `policy_values_match_the_row_for_their_version` fails until one
+  matches. Never edit a row: that passes the test without moving the version.
 - Copy a change to a payload file under `lean/` into `crates/runtime/runtime/` and recompute the digest, as
   `lean/VENDORING.md` says. `scripts/check-runtime-vendoring.sh` and `runtime_source_digest_matches_recorded_value` fail
   until both match.
