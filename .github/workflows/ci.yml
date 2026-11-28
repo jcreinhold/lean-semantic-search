@@ -146,6 +146,6 @@ jobs:
       - name: Install mdwright
         run: cargo binstall -y mdwright
       - name: mdwright fmt --check
-        run: mdwright fmt --check README.md AGENTS.md docs/architecture/*.md crates/*/README.md lean/README.md lean/VENDORING.md
+        run: mdwright fmt --check README.md AGENTS.md docs/architecture.md crates/*/README.md lean/README.md lean/VENDORING.md
       - name: taplo fmt --check
         run: taplo fmt --check

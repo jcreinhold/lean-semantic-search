@@ -1,77 +1,74 @@
 # lean-semantic-search
 
-Shared semantic-search package for Lean tooling.
+Find the Lean declarations that fit an open proof goal, or that resemble a given declaration, by what they state rather
+than by their names.
 
-This repository defines the boundary where reusable Lean semantic facts live. It is shared by `lean-dup` duplicate
-search and `lean-host-mcp` proof-agent search, while keeping downstream workflow and presentation policies out of the
-shared package.
+A Lean package computes features from elaborated expressions: fingerprints of each statement, and the constants and
+heads of its conclusion and hypotheses. Three Rust crates carry those features as JSON, rank declarations by the
+features they share, and ship the Lean package so that a host can build it and run its driver. The host keeps the Lean
+process, the search path, any index, and what it shows.
 
-The package provides Lean-side semantic feature extraction for declarations and source-backed proof goals, the Rust DTOs
-that carry those facts across repository boundaries, ranking over feature rows, and the packaged Lean runtime that hosts
-build. Downstream shaping and storage belong to the callers.
-
-## Repository Map
-
-| Path | Purpose |
+| Crate | Does |
 | --- | --- |
-| `crates/contract` | Stable serde DTOs, opaque keys, diagnostics, version constants, response envelopes, and the driver's request and reply. |
-| `crates/retrieval` | Storage-neutral semantic candidate generation: ranking, fanout limits, and bounded top-k over feature rows, and the rule that merges candidates with lexical search rows. |
-| `crates/runtime` | Package-owned Lean runtime payload, provenance, cache materialization, and explicit-sysroot Lake build. |
-| `lean/` | Lean package under `LeanSemanticSearch`, with the driver hosts run and the declaration and proof-goal entry points. |
-| `docs/architecture` | Boundary notes, the capability contract, the retrieval boundary, and the persistence seam. |
+| `lean-semantic-search-contract` | The JSON that the Lean side reads and writes, its versions, and the one check on a driver reply |
+| `lean-semantic-search-retrieval` | Ranks declarations against a goal or a declaration, and merges the ranks with a host's lexical hits |
+| `lean-semantic-search-runtime` | Ships the Lean package, builds it in the host's cache, and names the driver and its import path |
 
-Start with [docs/architecture/00-boundary.md](docs/architecture/00-boundary.md) when deciding where a new concern
-belongs. Use [docs/architecture/01-capability-contract.md](docs/architecture/01-capability-contract.md) when changing
-entry points, request shapes, or response envelopes. Use
-[docs/architecture/02-lean-features.md](docs/architecture/02-lean-features.md) when changing Lean-side feature
-semantics, and [docs/architecture/03-retrieval.md](docs/architecture/03-retrieval.md) when changing ranking, fanout, or
-top-k policy.
+## Install
 
-## Boundary Summary
-
-| Repository | Owns |
-| --- | --- |
-| `lean-rs` | Lean toolchain facts, source-package materialization, and process groups for the Lake runs. |
-| `lean-semantic-search` | Lean semantic feature extraction, opaque feature DTOs, ranking, and the packaged Lean runtime. |
-| `lean-dup` | Duplicate-search workflow and presentation policy, and the SQLite corpus store. |
-| `lean-host-mcp` | Proof-agent response shaping and project runtime policy. |
-
-The intended downstream callers are `lean-dup` duplicate search and `lean-host-mcp` proof-agent search. The shared
-crates do not expose raw Lean expressions, feature-key encodings, storage layout, downstream presentation policy,
-transport-specific response types, or project runtime internals.
-
-## Requirements
-
-- Rust stable, with the pinned minimum in `Cargo.toml` (`rust-version = "1.94"`).
-- `clippy` and `rustfmt`; `rust-toolchain.toml` asks rustup for both.
-- `cargo-nextest` for the test suite.
-- A Lean 4 toolchain visible to `lake`.
-- Optional local tools for the full policy pass: `mdwright`, `taplo`, and `cargo-deny`.
-
-## Developer Checks
-
-```sh
-cargo fmt --all --check
-cargo nextest run --workspace
-lake -d lean build
-lake -d lean test
-scripts/check-runtime-vendoring.sh
-cargo clippy --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-mdwright fmt --check README.md AGENTS.md docs/architecture/*.md crates/*/README.md lean/README.md lean/VENDORING.md
-taplo fmt --check
-cargo deny check
-scripts/prerelease.sh  # all of the above, plus packaging and the CHANGELOG check
+```toml
+[dependencies]
+lean-semantic-search-contract = "0.10"
+lean-semantic-search-retrieval = "0.10"
+lean-semantic-search-runtime = "0.10"
 ```
 
-If `lake`, `mdwright`, `taplo`, or `cargo-deny` is unavailable, record the exact command failure and keep the repository
-contents otherwise complete.
+The runtime needs a Lean toolchain, such as one that [elan](https://github.com/leanprover/elan) installs. Its `build`
+and `open` run only on Unix.
 
-## Dependency Policy
+## Example
 
-Workspace dependencies are centralized in the root `Cargo.toml`. Use current compatible releases, and prefer major-only
-requirements when the crate has a stable major version (`serde = "1"`, `serde_json = "1"`). Keep path dependencies in
-`[workspace.dependencies]` so member crates inherit a single version and path.
+A host builds the runtime once, opens it, and then runs the driver as a Lean process for each search; the
+[runtime crate](crates/runtime/README.md) shows how. This function reads the driver's output, ranks the declarations in
+it against its goal, and merges the ranks with the host's own lexical hits:
+
+```rust
+use lean_semantic_search_contract::{DriverReply, ReplyError};
+use lean_semantic_search_retrieval::{Anchor, LexicalHit, MergedHit, SemanticIndex, merge_hits, retrieve_across};
+
+fn search(driver_stdout: &[u8], lexical: &[LexicalHit]) -> Result<Vec<MergedHit>, ReplyError> {
+    // Refuses a reply from another release before it reads a row.
+    let reply = DriverReply::parse(driver_stdout)?;
+    let rows = &reply.declarations.rows;
+    let index = SemanticIndex::from_declarations(rows);
+    let mut semantic = Vec::new();
+    if let Some(goal) = reply.goal.rows.first() {
+        let retrieval = retrieve_across(&[&index], &Anchor::from_proof_goal(goal), 10);
+        for candidate in &retrieval.candidates {
+            if let Some(row) = rows.iter().find(|row| row.declaration_id == candidate.declaration_id) {
+                semantic.push(row.name.clone());
+            }
+        }
+    }
+    Ok(merge_hits(lexical, &semantic))
+}
+```
+
+## Versions
+
+| lean-semantic-search | `lean-toolchain` (lean-rs) | Lean | Rust |
+| --- | --- | --- | --- |
+| 0.10.0 | 0.13 | 4.36.0, from `lean/lean-toolchain`, which CI tests | 1.94 or later |
+
+Use the three crates at one version: retrieval reads the contract's rows, and the contract checks the reply of the
+runtime's driver against its own versions.
+
+## Read next
+
+- [docs/architecture.md](docs/architecture.md): the goal, the requirements, who owns what, and each invariant with the
+  test that checks it.
+- [AGENTS.md](AGENTS.md): the commands and rules for work in this repository.
+- [CHANGELOG.md](CHANGELOG.md): what each release changed.
 
 ## License
 

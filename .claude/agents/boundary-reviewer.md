@@ -26,10 +26,10 @@ changed lines; do not audit the whole repo.
 
 Before judging, read the contracts you are enforcing (they are the source of truth, not your memory):
 
-- `docs/architecture/00-boundary.md` — the hidden-knowledge table and the "what must not leak" list
-- `docs/architecture/01-capability-contract.md` — entry points, request shapes, response envelopes, versions
-- `docs/architecture/03-retrieval.md` — what the retrieval crate is allowed to expose
-- `AGENTS.md` — the invariants stated as prose
+- `docs/architecture.md` — the requirements; "Who owns what", which says what each part owns and never holds; "Driver"
+  and "Commands and rows", which give the entry points, request shapes, envelopes and versions; "Retrieval", which says
+  what the retrieval crate exposes; and each invariant with its test
+- `AGENTS.md` — the rules for changes
 - `crates/contract/src/lib.rs` — the version and command-name constants that must stay in lockstep with
   `lean/LeanSemanticSearch/Json.lean` and `Canonical.lean`
 
@@ -43,7 +43,7 @@ crate test; flag what they cannot.
 - A new Rust crate or module that does not hide a decision, such as an empty placeholder. A crate exists only to hide
   something.
 - Search/feature semantics leaking *downward* into `lean-rs`, or a Rust crate starting Lean itself. Only `runtime` runs
-  Lean tooling: one `lake build` of its own package, in its own process group.
+  Lake, and only on its own package: `lake build` in its own process group, and `lake env` through lean-rs.
 - The Lean package's hidden knowledge (expression traversal, binder scheduling, role assignment, broad-head marking, key
   encoding) being reconstructed or depended on in Rust.
 
@@ -53,18 +53,22 @@ crate test; flag what they cannot.
 - feature-key internals / encodings — keys are **opaque equality tokens**, comparable only under a matching version
   field, never parsed or destructured;
 - cache layout or downstream workflow policy (review-state, report presentation, experiment knobs, production gates),
-  transport-specific response types, or project-runtime types.
+  transport-specific response types, or project-runtime types;
+- the name of a host, in code, tests or docs: the package serves any host.
 
 **3. Versioned, in-lockstep contracts.**
 
 - Every public DTO crossing a repo boundary must carry a schema/algorithm version field.
 - Version strings stay centralized as constants in `contract` and mirrored as Lean defs in `Json` (`Canonical.version`
-  for the canonical version). If the diff changes a version on one side without the mirror **and**
-  `docs/architecture/01-capability-contract.md`, flag it. Two versions have no mirror by design:
-  `RETRIEVAL_POLICY_VERSION` lives only in `retrieval`, and the role-key version only in Lean.
-- Hosts call `Capability.declarationFeatures` and `GoalElaboration.runWithSetup` by name from their own Lean driver. A
-  rename or signature change is a breaking change: flag it unless the diff also updates the contract doc and the
-  `CHANGELOG.md` `[Unreleased]` section.
+  for the canonical version). If the diff changes a version on one side without the mirror **and** the versions table in
+  `docs/architecture.md`, flag it. Two versions have no mirror by design: `RETRIEVAL_POLICY_VERSION` lives only in
+  `retrieval`, and the role-key version only in Lean.
+- A change to retrieval's weights, limits or lanes that leaves `RETRIEVAL_POLICY_VERSION` where it was. No test checks
+  this, so you are the check.
+- Hosts run `LeanSemanticSearchDriver.lean` by path and call `Capability.declarationResponse`,
+  `Capability.declarationFeatures`, `Capability.proofGoalResponse` and `GoalElaboration.runWithSetup` by name. A move,
+  rename or signature change is a breaking change: flag it unless the diff also updates `docs/architecture.md` and adds
+  a `Breaking:` entry under `[Unreleased]` in `CHANGELOG.md`.
 
 **4. Conventions.**
 
@@ -77,6 +81,8 @@ crate test; flag what they cannot.
 - **Retrieval stays storage-neutral:** no storage dependency (persistence enters only through `Corpus`, which a caller's
   store implements) and no downstream ranking policy; callers see `rank` + feature-family explanations + diagnostics,
   never postings, heaps, composite scores, or raw keys.
+- **Invariants name their tests:** a changed invariant updates its row in `docs/architecture.md`, its test and
+  `CHANGELOG.md` together; a new row names the test that checks it.
 
 ## Output
 

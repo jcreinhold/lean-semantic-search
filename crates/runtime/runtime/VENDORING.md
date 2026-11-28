@@ -1,24 +1,10 @@
 # Lean Runtime Payload
 
-This note records the runtime Lean package shipped by `lean-semantic-search-runtime`. Downstream hosts should depend on
-that crate instead of copying this source into their own repositories.
-
-## Provenance
-
-- Lake package name: `lean-semantic-search`
-- Lean library: `LeanSemanticSearch`
-- Manifest fact: `lean/lake-manifest.json` has `"packages": []`.
-
-Downstream hosts must generate their own `lean-toolchain` for the consumer/worker toolchain. The upstream
-`lean/lean-toolchain` is useful for developing this repository, but it is not runtime authority for the packaged runtime
-crate or any downstream host.
-
-## Runtime File Set
-
-Include these upstream paths:
+`lean-semantic-search-runtime` ships this Lean package under `crates/runtime/runtime/`, as a byte-for-byte copy of these
+paths:
 
 - `lean/lakefile.lean`
-- `lean/lake-manifest.json`
+- `lean/lake-manifest.json`, whose `"packages"` is `[]`
 - `lean/LeanSemanticSearch.lean`
 - `lean/LeanSemanticSearch/**`
 - `lean/LeanSemanticSearchDriver.lean`, the file a host passes to `lean --run`
@@ -27,25 +13,18 @@ Include these upstream paths:
 - `LICENSE-APACHE`
 - `LICENSE-MIT`
 
-Exclude these paths:
+It leaves out `.lake`, build outputs such as `.olean`, `.ilean`, `.c`, `.so` and `.dylib`, `lean/lean-toolchain`,
+`lean/Main.lean`, `lean/LeanSemanticSearchTest.lean` and `lean/LeanSemanticSearchTest/**`. A host depends on the crate
+rather than copying these files.
 
-- `.lake`
-- built artifacts such as `.olean`, `.ilean`, `.c`, `.so`, and `.dylib`
-- `lean/lean-toolchain`
-- `lean/Main.lean`
-- `lean/LeanSemanticSearchTest.lean`
-- `lean/LeanSemanticSearchTest/**`
+Materialization drops the `lean/` prefix, so `lakefile.lean` sits at the package root, and keeps the licenses. It
+renames the Lake package from `lean-semantic-search` to `lean_semantic_search` in the lakefile and the manifest, and
+writes a `lean-toolchain` from the caller's toolchain label. `lean/lean-toolchain` serves only work in this repository.
 
-`lean-semantic-search-runtime` stores this payload under `crates/runtime/runtime/`. When materializing the package, it
-strips the upstream `lean/` prefix so `lakefile.lean` sits at the downstream package root, keeps the license files with
-the materialized package, rewrites only Lake package metadata to the loader-safe identifier `lean_semantic_search`, and
-writes a generated `lean-toolchain`.
+## Runtime source digest
 
-## Runtime Source Digest
-
-The runtime source digest covers the runtime source payload and license files, excluding README.md and this vendoring
-note so documentation-only changes do not change the cache key and the recorded value is not self-referential. Compute
-it from the repository root:
+The digest covers the payload except `README.md` and this note, so a change to the notes keeps the cache key, and the
+recorded value does not cover itself. Compute it from the repository root:
 
 ```sh
 {

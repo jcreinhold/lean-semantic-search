@@ -8,7 +8,7 @@
 # PreToolUse veto) would be wrong here: lockstep spans two files in two
 # languages, so the first of two necessary edits must be allowed through.
 #
-# The contract (AGENTS.md, docs/architecture/01-capability-contract.md):
+# The contract (AGENTS.md, and "Commands and rows" in docs/architecture.md):
 #
 #   The contract version *values* (canonical.expr.vN, features.roles.vN,
 #   declaration_features.vN, proof_goal_features.vN,
@@ -17,16 +17,17 @@
 #   in `crates/contract` and mirrored as defs in the Lean `Json` module
 #   (canonical.expr.vN in `Canonical`).
 #   features.role_key.vN lives only in `Json.lean`: role keys are opaque to
-#   Rust. Changing one of those literals means the mirror side AND
-#   docs/architecture/01-capability-contract.md must move in the same change.
-#   There is no cross-language test that catches drift.
+#   Rust. Changing one of those literals means the mirror side AND the
+#   versions table in docs/architecture.md must move in the same change.
+#   Only the opt-in build_and_open_against_explicit_sysroot test catches
+#   drift, and CI does not run it.
 #
 #   The retrieval policy version (lean-semantic-search.retrieval.vN /
 #   RETRIEVAL_POLICY_VERSION) is deliberately NOT part of this lockstep:
 #   it versions a ranking decision, not a Lean fact, so it lives only in
 #   `crates/retrieval` and is mirrored in neither Json.lean nor the
-#   capability contract doc (see docs/architecture/03-retrieval.md and
-#   04-persistence.md). It gets its own, separate reminder.
+#   versions table (see "Retrieval" in docs/architecture.md). It gets its
+#   own, separate reminder.
 #
 # To avoid false positives, the hook fires only when an edit actually *changes*
 # the set of contract tokens (version or command-name literals),
@@ -87,8 +88,9 @@ if tokens_changed "$contract_version_re" "$file"; then
 	msgs+=("$(
 		cat <<EOF
 • You changed a contract version or command name in $file. These are
-  mirrored across the Lean↔Rust boundary and have no cross-language test, so
-  move these together:
+  mirrored across the Lean↔Rust boundary, and only the opt-in
+  build_and_open_against_explicit_sysroot test catches drift, so move these
+  together:
     - crates/contract/src/lib.rs constants: CAPABILITY_SCHEMA_VERSION,
       DECLARATION_FEATURES_COMMAND, DECLARATION_FEATURE_COMMAND_VERSION,
       PROOF_GOAL_FEATURES_COMMAND, PROOF_GOAL_FEATURE_COMMAND_VERSION,
@@ -98,7 +100,7 @@ if tokens_changed "$contract_version_re" "$file"; then
       proofGoalFeatureCommandVersion, semanticFeatureVersion, and
       roleKeyVersion (Lean only)
     - lean/LeanSemanticSearch/Canonical.lean def: version
-    - docs/architecture/01-capability-contract.md
+    - the versions table in docs/architecture.md
 EOF
 	)")
 fi
@@ -107,11 +109,11 @@ if tokens_changed "$retrieval_version_re" "$file"; then
 		cat <<EOF
 • You changed the retrieval policy version in $file. This one is
   retrieval-only by design — it versions a ranking decision, not a Lean fact
-  — so do NOT mirror it in Json.lean or the capability contract doc. Keep
-  these in sync instead:
+  — so do NOT mirror it in Json.lean or the versions table. Keep these in
+  sync instead:
     - crates/retrieval/src/policy.rs (POLICY_VERSION) and the
       RETRIEVAL_POLICY_VERSION re-export
-    - CHANGELOG.md and docs/architecture/04-persistence.md
+    - CHANGELOG.md and "Retrieval" in docs/architecture.md
 EOF
 	)")
 fi

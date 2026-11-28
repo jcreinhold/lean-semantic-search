@@ -1,13 +1,9 @@
 # lean-semantic-search
 
-`lean-semantic-search` is the **shared semantic-search package** for Lean tooling. It is the boundary where reusable
-Lean semantic facts live, consumed by two downstream callers it does not contain: `lean-dup` (duplicate search) and
-`lean-host-mcp` (proof-agent search). It uses `lean-rs` only to materialize its Lean package and to run Lake in its own
-process group.
-
-The repo is a dual Lean + Rust workspace. The **Lean package** extracts semantic features. The **Rust crates** define
-the JSON contract that crosses repository boundaries, rank candidates over feature rows, and ship the Lean package to
-hosts. Add nothing a caller does not need yet.
+A Lean package that computes semantic features of declarations and proof goals, and three Rust crates that carry, rank
+and ship them. [docs/architecture.md](docs/architecture.md) gives the goal, the requirements, who owns what, and each
+invariant with its test; read it before you decide where a change goes. This file gives the commands and the rules for
+changing the repository.
 
 ## Commands
 
@@ -20,13 +16,17 @@ cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps  # rustdoc link lints; clippy does not see them
 
-# Lean (always pass -d lean from the repo root; the package lives in lean/)
+# Lean (pass -d lean from the repository root; the package lives in lean/)
 lake -d lean build
 lake -d lean test                            # runs the `tests` exe (Main root)
-scripts/check-runtime-vendoring.sh           # the runtime crate's Lean payload matches lean/ and ships
+scripts/check-runtime-vendoring.sh           # the runtime crate's payload matches lean/ and ships
 
-# Full policy pass (optional local tools)
-mdwright fmt --check README.md AGENTS.md docs/architecture/*.md crates/*/README.md lean/README.md lean/VENDORING.md
+# Opt-in: build the real runtime cold and warm, open it, and run its driver
+TMPDIR="$PWD/target/tmp" LEAN_SEMANTIC_SEARCH_RUNTIME_SYSROOT="$(lean --print-prefix)" \
+  cargo nextest run -p lean-semantic-search-runtime --run-ignored ignored-only
+
+# Policy checks (optional local tools)
+mdwright fmt --check README.md AGENTS.md docs/architecture.md crates/*/README.md lean/README.md lean/VENDORING.md
 taplo fmt --check
 cargo deny check
 
@@ -34,14 +34,33 @@ cargo deny check
 TMPDIR="$PWD/target/tmp" ELAN_TOOLCHAIN="$(cat lean/lean-toolchain)" scripts/prerelease.sh
 ```
 
-Prefix test runs with `TMPDIR="$PWD/target/tmp"` as well, so temp files stay in the checkout; create the directory
-first. The normal Rust tests do not run Lean. The ignored runtime build test does (see `crates/runtime/README.md`); it
-can take seconds, and the nextest `slow-timeout` warns rather than killing it until ~4 minutes.
+Prefix test runs with `TMPDIR="$PWD/target/tmp"` as well, so temporary files stay in the checkout; create the directory
+first. The normal Rust tests run a fake `lake` and never start Lean. The opt-in test does: it needs an absolute sysroot,
+takes seconds or minutes, and keeps the cache of a failed run for you to read. The nextest `slow-timeout` warns rather
+than stops it until about 4 minutes.
 
-Toolchain is pinned: Rust stable with `rust-version = "1.94"`, edition 2024; a Lean 4 toolchain visible to `lake`.
+Use stable Rust, and the Lean toolchain in `lean/lean-toolchain` visible to `lake`; the versions table in `README.md`
+gives the Rust floor. If `lake`, `mdwright`, `taplo` or `cargo-deny` is missing, record the exact command failure rather
+than work around it.
 
-If `lake`, `mdwright`, `taplo`, or `cargo-deny` is unavailable, record the exact command failure rather than working
-around it.
+## Rules for changes
+
+- Put a change in the lowest part that owns its inputs, by the table in `docs/architecture.md`. When one Lake command
+  answers a question, ask Lake. Name no host in code, tests or docs.
+- Add nothing a caller does not need yet. Make a crate only to hide a decision. Prefer concrete private modules over
+  traits until two real implementations exist, as they do for `Corpus`.
+- Keep Lean and Rust in lockstep. A change to a command name, a JSON shape or an algorithm moves its version on both
+  sides in one commit: the constants in `crates/contract/src/lib.rs`, and their mirrors in `Json.lean` and
+  `Canonical.version`.
+- A change to retrieval's weights, limits or lanes moves `RETRIEVAL_POLICY_VERSION`. No test enforces this, so check it
+  in review.
+- Copy a change to a payload file under `lean/` into `crates/runtime/runtime/` and recompute the digest, as
+  `lean/VENDORING.md` says. `scripts/check-runtime-vendoring.sh` and `runtime_source_digest_matches_recorded_value` fail
+  until both match.
+- A change that breaks an invariant updates its row in `docs/architecture.md`, its test and `CHANGELOG.md` in one
+  commit. A new invariant names the test that checks it.
+- Moving or renaming the driver, a `Capability` entry point or `GoalElaboration.runWithSetup` breaks hosts, as does a
+  change to a public JSON shape.
 
 ## Release rule
 
@@ -67,102 +86,20 @@ Test a change that spans the SDK and this repo together before pushing or taggin
 - Patching rewrites `Cargo.lock`. Copy it aside first and copy it back afterwards; never commit a local path or a
   lockfile that names one.
 
-- With the same patches, run the affected real Lean operation (for the runtime, the ignored build test in
-  `crates/runtime/README.md`) and the Cargo checks that `scripts/prerelease.sh` runs. The script itself takes no
-  patches, and its packaging step needs published crates.
+- With the same patches, run the affected real Lean operation (for the runtime, the opt-in test under Commands) and the
+  Cargo checks that `scripts/prerelease.sh` runs. The script itself takes no patches, and its packaging step needs
+  published crates.
 
 - Do not publish an SDK crate just to test it here. When the whole change passes, release the SDK first, then resolve
   the published pins and run `scripts/prerelease.sh`.
 
-## Architecture: the boundary is the point
-
-The whole design is about **what each layer is forbidden to know**. Read `docs/architecture/00-boundary.md` before
-deciding where a new concern belongs, and `docs/architecture/01-capability-contract.md` before touching entry points,
-request shapes, response envelopes, or versions. Each crate/module is organized around a *hidden decision*, not around
-importance: create a new Rust crate only when it hides something, never as an empty placeholder.
-
-**Lean package (`lean/LeanSemanticSearch/`)** owns extraction; the split follows information ownership, not algorithm
-steps:
-- `Canonical`: expression traversal, universe normalization, binder scheduling, fingerprint keys (`canonical.expr.v3`).
-- `RoleFeatures`: role assignment, broad-head/low-signal marking, private role-key encoding.
-- `Hashing`: the one stable hash behind every opaque key; changing it changes every emitted key.
-- `LeanCompat`: the only code that names volatile Lean internals: module import, declaration enumeration,
-  private/generated filtering, kind lookup, source-range lookup, source elaboration, and tactic goal selection.
-- `ModuleExtraction`: declaration request parsing.
-- `DeclarationFeatures`: combines accepted declarations with fingerprints + role features.
-- `GoalFeatures` / `GoalElaboration`: same semantic facts from an open proof goal. `GoalElaboration` parses the request;
-  elaboration and goal selection stay together in `LeanCompat.Frontend` because they share source maps, info trees, and
-  metavariable contexts.
-- `Json`: command envelopes, version strings, request parsing, structured diagnostics.
-- `Capability`: the command entry points, `declarationResponse`, `declarationFeatures` and `proofGoalResponse`; it
-  imports `GoalElaboration` so hosts reach `runWithSetup` through one import.
-- `Driver`: the program hosts run. `lean/LeanSemanticSearchDriver.lean`, outside the library glob and shipped in the
-  runtime payload, holds the `main` that `lean --run` calls.
-
-**Rust crates (`crates/`)**:
-- `contract`: stable serde DTOs, opaque keys, diagnostics, version constants, response envelopes, and the driver's
-  request and reply. `DriverReply::parse` is the one check on a driver reply. The cross-repository JSON contract.
-- `retrieval`: storage-neutral semantic candidate generation over feature rows. Hides ranking weights, rarity weighting,
-  fanout/posting limits, broad-head pruning, and the multi-lane bounded top-k. Callers see ranked candidates +
-  feature-family explanations + diagnostics, never postings, heaps, composite scores, or raw keys. Ranks over a `Corpus`
-  trait with two implementations: the in-memory inverted index here and lean-dup's SQLite index. `retrieve_across` fans
-  one anchor across a slice of corpora. `merge_hits` is the one rule that merges retrieval's candidates with a host's
-  lexical search rows: exact name matches, then candidates in rank order, then the other lexical rows in the host's
-  order, one entry per name, no score. No storage dependency, no on-disk layout, no downstream ranking policy in this
-  crate. Carries its own `RETRIEVAL_POLICY_VERSION` (`lean-semantic-search.retrieval.v2`); adds no DTOs to `contract`.
-  See `docs/architecture/04-persistence.md`.
-- `runtime`: ships the Lean package to hosts. Hides the payload under `crates/runtime/runtime/` (a copy of the runtime
-  subset of `lean/`), its source digest, cache materialization, and the `lake build` it runs. `build` builds the
-  package; `open` asks Lake, with `--no-build`, whether the modules are current. Both stop Lake at the caller's
-  `timeout`. Hosts build before they serve, then open, and get the package root, the built module directory, the
-  driver's run file, and provenance. A change to a payload file under `lean/` must be copied there and the digest
-  recomputed; see `lean/VENDORING.md`.
-
-**The Lean definitions and Rust constants must stay in lockstep.** The command names and versions in
-`crates/contract/src/lib.rs` match their Lean mirrors in `Json.lean` and `Canonical.version`, and the JSON shapes the
-entry points and the driver read and write match its DTOs. Changing a command name, payload shape, or version on one
-side requires updating the other and the contract doc. Hosts run `LeanSemanticSearchDriver.lean` by path and may call
-the `Capability` entry points and `GoalElaboration.runWithSetup` by name, so moving or renaming any of them is a
-breaking change.
-
-## Boundary rules
-
-These constrain changes more than the compiler does:
-
-- Do not add search semantics to `lean-rs`.
-- Do not put downstream workflow policy in shared crates: no review-state fields, report presentation policy, experiment
-  knobs, or production gates.
-- Do not put transport-specific or project-runtime types in shared search crates.
-- Do not expose raw Lean expressions, feature-key encodings, or cache layout in public APIs or crate docs.
-- Keep feature keys opaque. Fingerprint strings currently carry a `canonical.expr.v3` prefix, but callers may store and
-  compare keys only under matching version fields.
-- Prefer concrete private modules over traits until two real implementations exist, as they do for `Corpus`.
-- Public DTOs crossing repository boundaries must carry a schema or algorithm version field. The current versions:
-  capability schema `lean-semantic-search.capability.v1`, canonical `canonical.expr.v3`, feature rows
-  `features.roles.v3`, declaration command `declaration_features.v2`, proof-goal command `proof_goal_features.v1`. Each
-  is a constant in `contract` with a Lean mirror. The role-key version `features.role_key.v1` lives only in Lean: it
-  prefixes opaque keys, which Rust never parses.
-- Command failures stay inside the envelope as structured diagnostics (rows `[]` + an error diagnostic) rather than
-  failing the transport—malformed JSON, bad selectors, import failures, and unavailable proof states all return this
-  way.
-- Proof-goal features are source-backed, computed from elaborated Lean expressions—never from pretty-printed goal text.
-- Keep ranking, fanout, and top-k policy private to `retrieval`; callers see only ranks, feature-family explanations,
-  and diagnostics. Retrieval takes no storage dependency: persistence enters only through the `Corpus` seam, which a
-  caller implements. The `Corpus` seam carries no display, provenance, or audit field.
-
-## Writing
-
-- Write interface comments before new public APIs. Comments should state stable meaning and hidden ownership, not repeat
-  field names.
-- Keep README files oriented around navigation: what the crate owns, what it deliberately does not own, how to run it,
-  and where to read next.
-
 ## Rust lint posture
 
-The workspace `[workspace.lints]` in `Cargo.toml` is deliberately strict: `unsafe-code = "forbid"`, and a large clippy
-restriction set warns on `unwrap_used`/`expect_used`/`panic`/`indexing_slicing`/`arithmetic_side_effects`/`todo`, with
-`disallowed_methods`/`disallowed_types`/`mem_forget` denied. Write code that avoids these rather than allowing them
-locally. Numeric casts and float arithmetic are explicitly allowed for this domain.
+The workspace `[workspace.lints]` in `Cargo.toml` is strict: `unsafe-code = "forbid"`, and a large clippy restriction
+set warns on `unwrap_used`/`expect_used`/`panic`/`indexing_slicing`/`arithmetic_side_effects`/`todo`, with
+`disallowed_methods`/`disallowed_types`/`mem_forget` denied. Numeric casts and float arithmetic are allowed for this
+domain. Never silence a lint: add no `#[allow]` or `#[expect]`, and loosen no lint config. Change the code until the
+lint is gone.
 
 ## Dependency policy
 
@@ -185,3 +122,13 @@ crates inherit one version and path.
 - Prove Git blob checks with small passing and oversized failing cases, including renamed and partially staged files,
   before claiming enforcement. If the gate is absent or untested, say so. Git checks do not bound ignored or untracked
   output: enforce and measure those limits at the writer. These rules do not authorize a new storage service.
+
+## Writing
+
+- Keep each fact in one place. `README.md` says what the package is, how to install it, one example and the versions.
+  This file holds the rules for agents. `docs/architecture.md` holds the goal, the requirements, who owns what, and each
+  invariant with its test. A crate README says what the crate does, how to add it, and where to read next. History lives
+  in `CHANGELOG.md` and Git, nowhere else.
+- Write the interface comment before a new public API. Say what it means and what it hides; do not repeat field names.
+- Use short, familiar words and the active voice. Cut words that add nothing. Use no stock figures of speech and no
+  invented jargon.
