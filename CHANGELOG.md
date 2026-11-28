@@ -22,6 +22,12 @@ must have a corresponding `## [X.Y.Z]` section here.
   check its own reply or bound its output; the host's capture limit bounds it.
 - `Capability.declarationResponse` and `Capability.proofGoalResponse`, which answer the two commands with complete
   envelopes from parsed JSON.
+- `merge_hits` in retrieval, the one rule that merges retrieval's candidates with a host's lexical declaration search
+  for the same goal. It takes `LexicalHit` rows, each a full name and a `NameMatch` (`Exact`, `Prefix`, `Substring`, or
+  none for a search by conclusion head or required constants), in the host's order, and the candidates' full names in
+  rank order. It returns one `MergedHit` per name: exact name matches first, then the candidates in rank order, then the
+  other lexical rows in the host's order, each with the positions of the input rows that found it. It computes no score
+  and drops nothing.
 
 ### Changed
 

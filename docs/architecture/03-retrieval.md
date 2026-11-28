@@ -22,10 +22,10 @@ across both; see `04-persistence.md`.
 Retrieval adds no DTOs to `contract`. The feature rows it reads—`FeatureRow`/`DeclarationFeatureRow`,
 `ProofGoalFeatureRow`, `Fingerprints`, `RoleFeature`, `OpaqueFeatureKey`, `SourceSpan`, the request and response
 envelopes, `Diagnostic`, and the version constants—remain the stable Lean-to-Rust JSON contract. Retrieval's result
-types (`Retrieval`, `Candidate`, `MatchExplanation`, `FeatureFamily`) are a Rust library interface owned by this crate,
-not part of that JSON contract. The retrieval policy carries its own identity, `RETRIEVAL_POLICY_VERSION`, because ranks
-are comparable only within one calibration; that constant lives here, not in `contract`, since it versions a retrieval
-decision rather than a Lean fact.
+types (`Retrieval`, `Candidate`, `MatchExplanation`, `FeatureFamily`) and the merge's (`LexicalHit`, `NameMatch`,
+`MergedHit`) are a Rust library interface owned by this crate, not part of that JSON contract. The retrieval policy
+carries its own identity, `RETRIEVAL_POLICY_VERSION`, because ranks are comparable only within one calibration; that
+constant lives here, not in `contract`, since it versions a retrieval decision rather than a Lean fact.
 
 ## In-memory and storage-neutral
 
@@ -57,3 +57,21 @@ that fans out beyond its limit yields a `retrieval.posting_pruned` warning namin
 bounded top-k that overflows yields a `retrieval.top_k_saturated` warning with the limit and the dropped count. Neither
 exposes the postings, the document-frequency table, the per-candidate scores, or the heap. The composite score is
 internal to selection and never crosses the surface—callers order by `rank` and explain by family.
+
+## Merging with lexical hits
+
+A host may answer one goal with a lexical declaration search as well as retrieval: rows found by name, conclusion head
+or required constants, which carry no score. `merge_hits` is the one rule that merges the two. It matches hits by full
+name, which is unique in one Lean environment, and orders them in three parts: lexical hits whose name matched exactly,
+then retrieval's candidates in rank order, then the other lexical hits in the order the caller passed them. Each
+declaration appears once, at the place of its first sighting, with the position of every input row that found it.
+
+The rule computes no score. Exact matches lead because they name the declaration the caller asked for. Retrieval's
+candidates come next because rank compares elaborated statements, which no lexical search does. The other lexical hits
+keep the caller's order instead of regrouping by how they matched: across searches, a prefix match on a namespace word
+such as `nat` says less than a substring match on a rarer word, and only the caller knows which searches it trusts.
+
+The merge drops nothing. Retrieval's one head rule, which refuses a candidate whose only match is a broad head, has
+already decided which candidates to admit, and the caller takes as many merged hits as it wants from the front. Because
+retrieval's candidates come before every lexical hit but exact ones, a caller that wants lexical hits on show asks
+retrieval for fewer candidates than it shows.

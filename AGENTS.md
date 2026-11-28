@@ -106,7 +106,9 @@ steps:
   fanout/posting limits, broad-head pruning, and the multi-lane bounded top-k. Callers see ranked candidates +
   feature-family explanations + diagnostics, never postings, heaps, composite scores, or raw keys. Ranks over a `Corpus`
   trait with two implementations: the in-memory inverted index here and lean-dup's SQLite index. `retrieve_across` fans
-  one anchor across a slice of corpora. No storage dependency, no on-disk layout, no downstream ranking policy in this
+  one anchor across a slice of corpora. `merge_hits` is the one rule that merges retrieval's candidates with a host's
+  lexical search rows: exact name matches, then candidates in rank order, then the other lexical rows in the host's
+  order, one entry per name, no score. No storage dependency, no on-disk layout, no downstream ranking policy in this
   crate. Carries its own `RETRIEVAL_POLICY_VERSION` (`lean-semantic-search.retrieval.v2`); adds no DTOs to `contract`.
   See `docs/architecture/04-persistence.md`.
 - `runtime`: ships the Lean package to hosts. Hides the payload under `crates/runtime/runtime/` (a copy of the runtime

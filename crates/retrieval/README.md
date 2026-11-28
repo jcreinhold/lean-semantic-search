@@ -13,6 +13,10 @@ It ranks over a `Corpus` trait, which a caller's persistent store may also imple
 `retrieve_across` fans one anchor across a slice of corpora and merges the result into one bounded, ranked list. A
 proof-goal anchor starts from a source-backed feature row, never from rendered goal text.
 
+`merge_hits` is the one rule that merges retrieval's candidates with a host's lexical declaration search for the same
+goal: exact name matches first, then retrieval's candidates in rank order, then the other lexical hits in the order the
+host passed them, each declaration once. It computes no score.
+
 This crate deliberately does not store or persist an index, take a storage dependency, rank for any particular
 downstream workflow, expose raw feature keys or composite scores, or carry corpus identity, provenance, or audit policy.
 Those are caller concerns. The only keys it touches are the opaque equality tokens it ingests, and its ranking
@@ -26,7 +30,7 @@ lean-semantic-search-retrieval = "0.9"
 ```
 
 ```rust
-use lean_semantic_search_retrieval::{Anchor, SemanticIndex, retrieve_across};
+use lean_semantic_search_retrieval::{Anchor, LexicalHit, SemanticIndex, merge_hits, retrieve_across};
 ```
 
 ## See also

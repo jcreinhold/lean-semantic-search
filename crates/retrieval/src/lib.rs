@@ -14,6 +14,10 @@
 //! source-backed feature rows, the same rows the Lean extractor emits from
 //! elaborated expressions, never from rendered goal text.
 //!
+//! A host that also runs a lexical declaration search for the same goal
+//! merges its rows with retrieval's candidates through [`merge_hits`], the one
+//! rule for that merge.
+//!
 //! ```no_run
 //! use lean_semantic_search_retrieval::{Anchor, SemanticIndex, retrieve_across};
 //! # use lean_semantic_search_contract::{DeclarationFeatureRow, ProofGoalFeatureRow};
@@ -29,12 +33,14 @@
 mod corpus;
 mod explain;
 mod index;
+mod merge;
 mod plan;
 mod policy;
 mod select;
 
 pub use corpus::Corpus;
 pub use index::SemanticIndex;
+pub use merge::{LexicalHit, MergedHit, NameMatch, merge_hits};
 pub use plan::Anchor;
 
 /// Rank one anchor against a slice of corpora, merged into a single bounded,

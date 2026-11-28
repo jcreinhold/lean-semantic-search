@@ -15,7 +15,7 @@ build. Downstream shaping and storage belong to the callers.
 | Path | Purpose |
 | --- | --- |
 | `crates/contract` | Stable serde DTOs, opaque keys, diagnostics, version constants, response envelopes, and the driver's request and reply. |
-| `crates/retrieval` | Storage-neutral semantic candidate generation: ranking, fanout limits, and bounded top-k over feature rows. |
+| `crates/retrieval` | Storage-neutral semantic candidate generation: ranking, fanout limits, and bounded top-k over feature rows, and the rule that merges candidates with lexical search rows. |
 | `crates/runtime` | Package-owned Lean runtime payload, provenance, cache materialization, and explicit-sysroot Lake build. |
 | `lean/` | Lean package under `LeanSemanticSearch`, with the driver hosts run and the declaration and proof-goal entry points. |
 | `docs/architecture` | Boundary notes, the capability contract, the retrieval boundary, and the persistence seam. |

@@ -28,7 +28,7 @@ presentation and workflow policy. Two alternatives were rejected:
 | --- | --- |
 | Lean package | Expression traversal, binder scheduling, proof-goal extraction, role-feature assignment, broad-head marking, semantic algorithm versions. |
 | Rust contract crate | Stable cross-repository JSON shapes, schema versions, opaque equality-key wrappers, diagnostic vocabulary. |
-| Rust retrieval crate | Ranking and rarity weights, fanout and posting limits, broad-head pruning, the multi-lane bounded top-k, and the `Corpus` seam. |
+| Rust retrieval crate | Ranking and rarity weights, fanout and posting limits, broad-head pruning, the multi-lane bounded top-k, the `Corpus` seam, and the rule that merges candidates with lexical search rows. |
 | Rust runtime crate | Runtime Lean file set, source digest, generated downstream toolchain rule, cache materialization, provenance sidecar, and explicit-sysroot Lake build. |
 
 A crate exists only to hide something; none starts as an empty placeholder.
