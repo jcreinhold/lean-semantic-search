@@ -18,8 +18,9 @@ It leaves out `.lake`, build outputs such as `.olean`, `.ilean`, `.c`, `.so` and
 rather than copying these files.
 
 Materialization drops the `lean/` prefix, so `lakefile.lean` sits at the package root, and keeps the licenses. It
-renames the Lake package from `lean-semantic-search` to `lean_semantic_search` in the lakefile and the manifest, and
-writes a `lean-toolchain` from the caller's toolchain label. `lean/lean-toolchain` serves only work in this repository.
+renames the Lake package from `lean-semantic-search` to `lean_semantic_search` in the lakefile, copies the manifest
+unchanged, and writes a `lean-toolchain` from the caller's toolchain label. `lean/lean-toolchain` serves only work in
+this repository.
 
 ## Runtime source digest
 

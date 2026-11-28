@@ -470,17 +470,12 @@ fn source_package_request(
                 contents: materialized_lakefile_bytes()?,
             },
             GeneratedSourceFile {
-                relative_path: PathBuf::from("lake-manifest.json"),
-                contents: materialized_manifest_bytes()?,
-            },
-            GeneratedSourceFile {
                 relative_path: PathBuf::from(SIDECAR_FILE_NAME),
                 contents: semantic_sidecar_bytes(provenance)?,
             },
         ],
         sentinel_files: [
             "lakefile.lean",
-            "lake-manifest.json",
             "LeanSemanticSearch.lean",
             "LeanSemanticSearch/Capability.lean",
             "LeanSemanticSearch/Driver.lean",
@@ -507,12 +502,15 @@ fn semantic_sidecar_bytes(provenance: &SemanticSearchRuntimeProvenance) -> Resul
     Ok(bytes)
 }
 
-fn ensure_zero_package_manifest(path: &Path) -> Result<(), Error> {
+/// Refuses a payload whose Lake manifest names a package, so a build of the
+/// payload fetches nothing. It is the one place search reads a Lake file.
+fn ensure_zero_package_manifest(source_root: &Path) -> Result<(), Error> {
+    let path = source_root.join("lake-manifest.json");
     let manifest: serde_json::Value =
-        serde_json::from_slice(&read_file(path, "read semantic-search runtime lake-manifest.json")?).map_err(
+        serde_json::from_slice(&read_file(&path, "read semantic-search runtime lake-manifest.json")?).map_err(
             |source| ErrorKind::Json {
                 action: "decode semantic-search runtime lake-manifest.json",
-                path: path.to_path_buf(),
+                path: path.clone(),
                 source,
             },
         )?;
@@ -531,6 +529,9 @@ fn ensure_zero_package_manifest(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// The payload's lakefile with the package renamed to a plain Lean identifier.
+/// The copied manifest keeps the old root name, which Lake does not compare
+/// with the package's.
 fn materialized_lakefile_bytes() -> Result<Vec<u8>, Error> {
     let lakefile = Path::new(RUNTIME_SOURCE_ROOT).join("lakefile.lean");
     let lakefile_text = read_to_string(&lakefile, "read materialized semantic-search lakefile")?;
@@ -540,33 +541,6 @@ fn materialized_lakefile_bytes() -> Result<Vec<u8>, Error> {
             "package lean_semantic_search where",
         )
         .into_bytes())
-}
-
-fn materialized_manifest_bytes() -> Result<Vec<u8>, Error> {
-    let manifest_path = Path::new(RUNTIME_SOURCE_ROOT).join("lake-manifest.json");
-    let mut manifest: serde_json::Value = serde_json::from_slice(&read_file(
-        &manifest_path,
-        "read materialized semantic-search manifest",
-    )?)
-    .map_err(|source| ErrorKind::Json {
-        action: "decode materialized semantic-search manifest",
-        path: manifest_path.clone(),
-        source,
-    })?;
-    let object = manifest
-        .as_object_mut()
-        .ok_or_else(|| ErrorKind::InvalidRuntimePayload("lake-manifest.json root must be a JSON object".to_owned()))?;
-    object.insert(
-        "name".to_owned(),
-        serde_json::Value::String(MATERIALIZED_PACKAGE_NAME.to_owned()),
-    );
-    let bytes = serde_json::to_vec_pretty(&manifest).map_err(|source| ErrorKind::Json {
-        action: "encode materialized semantic-search manifest",
-        path: manifest_path.clone(),
-        source,
-    })?;
-    ensure_zero_package_manifest(&manifest_path)?;
-    Ok(bytes)
 }
 
 fn ensure_runtime_payload_source(source_root: &Path) -> Result<(), Error> {
@@ -591,7 +565,7 @@ fn ensure_runtime_payload_source(source_root: &Path) -> Result<(), Error> {
             .into());
         }
     }
-    ensure_zero_package_manifest(&source_root.join("lake-manifest.json"))?;
+    ensure_zero_package_manifest(source_root)?;
     Ok(())
 }
 
@@ -710,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    fn materialization_writes_toolchain_manifest_and_provenance() -> Result<(), String> {
+    fn materialization_writes_toolchain_and_provenance() -> Result<(), String> {
         let temp = temp_cache()?;
         let toolchain = "leanprover/lean4:v4.36.0".to_owned();
         let package = materialize_source_package(SemanticSearchSourcePackageRequest {
@@ -738,14 +712,11 @@ mod tests {
         assert!(!package.project_root.join("LeanSemanticSearchTest.lean").exists());
         assert!(!package.project_root.join("LeanSemanticSearchTest").exists());
 
-        let manifest: serde_json::Value =
-            serde_json::from_str(&read_string(&package.project_root.join("lake-manifest.json"))?)
-                .map_err(|error| error.to_string())?;
-        let packages = manifest
-            .get("packages")
-            .and_then(serde_json::Value::as_array)
-            .ok_or_else(|| "manifest packages must be an array".to_owned())?;
-        assert!(packages.is_empty(), "runtime package must remain zero-dependency");
+        assert_eq!(
+            read_string(&package.project_root.join("lake-manifest.json"))?,
+            read_string(&Path::new(RUNTIME_SOURCE_ROOT).join("lake-manifest.json"))?,
+            "materialization copies the payload's manifest unchanged"
+        );
 
         let sidecar: SemanticSearchRuntimeProvenance =
             serde_json::from_str(&read_string(&package.project_root.join(SIDECAR_FILE_NAME))?)
@@ -757,6 +728,21 @@ mod tests {
         assert_eq!(sidecar.toolchain_label, toolchain);
         assert_eq!(sidecar, package.provenance);
         Ok(())
+    }
+
+    #[test]
+    fn a_payload_that_names_a_package_is_refused() -> Result<(), String> {
+        let temp = temp_cache()?;
+        fs::write(
+            temp.path().join("lake-manifest.json"),
+            r#"{"version": "1.2.0", "packages": [{"type": "path", "name": "dependency"}]}"#,
+        )
+        .map_err(|error| error.to_string())?;
+        let error = super::ensure_zero_package_manifest(temp.path())
+            .err()
+            .ok_or("a manifest that names a package is refused")?;
+        assert!(matches!(error, Error(ErrorKind::InvalidRuntimePayload(_))), "{error}");
+        super::ensure_zero_package_manifest(Path::new(RUNTIME_SOURCE_ROOT)).map_err(|error| error.to_string())
     }
 
     #[test]

@@ -287,12 +287,12 @@ two notes. `ensure_zero_package_manifest` refuses a payload whose `lake-manifest
 such check.
 
 The cache entry sits under the caller's `cache_root`, keyed by the digest and the toolchain label. Materialization
-writes a fresh `lean-toolchain` from `toolchain_label`, renames the Lake package to `lean_semantic_search`, and records
-provenance in `semantic-search-runtime.json`. A warm entry with the same provenance is reused; any other is copied
-again. A file lock makes calls on one entry take turns. `input.timeout` limits the wait for that lock and, on its own,
-the Lake run, so one call may wait that long and then run Lake that long. `lake build` runs in its own process group,
-and the timeout or `cancelled` stops the group; the error names the limit. Lake's output goes to `lake-output.log` in
-the package root, and an error message ends with its last 2,000 characters on one line.
+writes a fresh `lean-toolchain` from `toolchain_label`, renames the Lake package to `lean_semantic_search` in the
+lakefile, and records provenance in `semantic-search-runtime.json`. A warm entry with the same provenance is reused; any
+other is copied again. A file lock makes calls on one entry take turns. `input.timeout` limits the wait for that lock
+and, on its own, the Lake run, so one call may wait that long and then run Lake that long. `lake build` runs in its own
+process group, and the timeout or `cancelled` stops the group; the error names the limit. Lake's output goes to
+`lake-output.log` in the package root, and an error message ends with its last 2,000 characters on one line.
 
 `materialize_source_package(request)` copies the payload for a Lake project that requires the package and builds it
 itself. It starts no compiler.
@@ -301,7 +301,8 @@ itself. It starts no compiler.
 | --- | --- |
 | The recorded digest matches the payload | `runtime_source_digest_matches_recorded_value` |
 | The payload matches `lean/` and ships in the crate | `scripts/check-runtime-vendoring.sh` |
-| Materialization writes the caller's toolchain, the renamed package, a manifest with no packages and matching provenance, and leaves the tests out | `materialization_writes_toolchain_manifest_and_provenance` |
+| A payload whose manifest names a package is refused | `a_payload_that_names_a_package_is_refused` |
+| Materialization writes the caller's toolchain, the renamed package and matching provenance, copies the manifest unchanged, and leaves the tests out | `materialization_writes_toolchain_and_provenance` |
 | A warm entry is reused, and a provenance mismatch copies the payload again | `warm_materialization_reuses_existing_entry`, `semantic_provenance_sidecar_mismatch_rematerializes_entry` |
 | Calls on one entry take turns | `concurrent_materialization_serializes_same_entry` |
 | A cancelled build copies nothing and starts no Lake | `cancelled_build_never_materializes_or_launches` |

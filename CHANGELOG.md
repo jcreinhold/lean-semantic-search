@@ -39,6 +39,8 @@ must have a corresponding `## [X.Y.Z]` section here.
 - Breaking: `SemanticSearchRuntimeBuild` has a `timeout` field in place of the fixed two-minute limit. It limits the
   wait for the cache entry's lock and, on its own, the Lake run of `build` or `open`; a Lake run past it is stopped with
   its process group, and the error names the limit.
+- The materialized runtime package keeps the payload's Lake manifest unchanged; only the lakefile renames the package.
+  The runtime no longer parses the manifest to rename it, since Lake does not compare its root name with the package's.
 - The design notes are one file, `docs/architecture.md`: the goal, the requirements, who owns what, and each invariant
   with the test that checks it. The notes under `docs/architecture/` are gone, and the crate READMEs link to its
   sections.
