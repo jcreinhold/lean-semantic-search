@@ -112,7 +112,12 @@ fn run_driver(sysroot: &Path, runtime: &SemanticSearchRuntime, scratch: &Path) -
     let setup = scratch.join("setup.json");
     let request = scratch.join("request.json");
     let body = DriverRequest {
-        roots: vec![runtime.module_dir().to_path_buf(), sysroot.join("lib/lean")],
+        roots: runtime
+            .lean_path()
+            .iter()
+            .cloned()
+            .chain([sysroot.join("lib/lean")])
+            .collect(),
         goal: ProofGoalFeatureRequest {
             module: "DriverCheck".to_owned(),
             source_text: "theorem driverCheck (p : Prop) (hp : p) : p := by\n  exact hp\n".to_owned(),
@@ -138,12 +143,14 @@ fn run_driver(sysroot: &Path, runtime: &SemanticSearchRuntime, scratch: &Path) -
     for (path, bytes) in [(&setup, setup_json.as_bytes()), (&request, body.as_slice())] {
         std::fs::write(path, bytes).map_err(|error| format!("write {}: {error}", path.display()))?;
     }
+    let lean_path =
+        std::env::join_paths(runtime.lean_path()).map_err(|error| format!("join the import path: {error}"))?;
     let output = std::process::Command::new(sysroot.join("bin/lean"))
         .arg("--run")
         .arg(runtime.driver())
         .arg(&setup)
         .arg(&request)
-        .env("LEAN_PATH", runtime.module_dir())
+        .env("LEAN_PATH", lean_path)
         .env("LEAN_SYSROOT", sysroot)
         .current_dir(scratch)
         .output()
@@ -196,9 +203,14 @@ fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::E
 
         assert_eq!(cold, warm);
         assert_eq!(cold, opened);
-        assert!(cold.module_dir().starts_with(cold.package_root()));
-        assert!(cold.module_dir().join("LeanSemanticSearch.olean").is_file());
-        assert!(cold.module_dir().join("LeanSemanticSearch/Driver.olean").is_file());
+        // The package requires nothing, so Lake names one directory: the
+        // package's own, which holds the built modules.
+        assert_eq!(cold.lean_path().len(), 1, "{:?}", cold.lean_path());
+        for modules in cold.lean_path() {
+            assert!(modules.starts_with(cold.package_root()), "{}", modules.display());
+            assert!(modules.join("LeanSemanticSearch.olean").is_file());
+            assert!(modules.join("LeanSemanticSearch/Driver.olean").is_file());
+        }
         println!(
             "semantic_runtime_build toolchain={toolchain} cold_ms={} warm_ms={} open_ms={}",
             cold_elapsed.as_millis(),

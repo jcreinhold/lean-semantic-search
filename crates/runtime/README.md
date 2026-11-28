@@ -39,9 +39,10 @@ let output = Command::new(sysroot.join("bin/lean"))
     .output()?;
 ```
 
-`build` and `open` run only on Unix. `build` runs `lake build LeanSemanticSearch` in its own process group, and the
-input's `timeout` or the cancel predicate stops the group. `open` builds nothing; `Error::needs_build` says when the
-modules need a build. `DriverReply::parse`, in `lean-semantic-search-contract`, checks and reads `output.stdout`.
+`build` and `open` run only on Unix. `build` runs `lake build LeanSemanticSearch` and then `lake env`, each in its own
+process group; the two share the input's `timeout`, and it or the cancel predicate stops the group. `open` builds
+nothing; `Error::needs_build` says when the modules need a build. `lean_path()` holds the directories Lake puts on
+`LEAN_PATH`. `DriverReply::parse`, in `lean-semantic-search-contract`, checks and reads `output.stdout`.
 
 ## Read next
 

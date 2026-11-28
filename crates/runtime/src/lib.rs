@@ -3,26 +3,26 @@
 //! Downstream hosts depend on this crate instead of copying Lean source into
 //! their own repositories. The crate owns the runtime payload, its source
 //! digest, cache materialization, the provenance sidecar, and the Lake build
-//! of the package's modules. Lake decides what is stale. Callers run Lean
-//! against the built modules, usually the package's driver; this crate starts
-//! no Lean process for them and chooses no imports.
+//! of the package's modules. Lake decides what is stale and names the import
+//! path. Callers run Lean against the built modules, usually the package's
+//! driver; this crate starts no Lean process for them and chooses no imports.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
 #[cfg(unix)]
 use lean_toolchain::process_group::OwnedCommandGroup;
-#[cfg(unix)]
-use lean_toolchain::with_materialized_source_package;
 use lean_toolchain::{
-    GeneratedSourceFile, SourcePackageError, SourcePackageManifestPolicy, SourcePackageMaterializationRequest,
+    GeneratedSourceFile, SourcePackageError, SourcePackageMaterializationRequest,
     materialize_source_package as materialize_with_toolchain,
 };
+#[cfg(unix)]
+use lean_toolchain::{LakeWorkspace, LinkDiagnostics, with_materialized_source_package};
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
@@ -39,9 +39,14 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 /// Interval between checks on a running Lake process.
 #[cfg(unix)]
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
-/// Lake's combined output, kept in the package root after each run.
+/// Lake's messages from the last call, kept in the package root: the build's
+/// whole output, then what `lake env` printed on standard error.
 #[cfg(unix)]
 const LAKE_LOG_FILE_NAME: &str = "lake-output.log";
+/// What the last `lake env` printed on standard output, kept in the package
+/// root. The import path is read from it.
+#[cfg(unix)]
+const LAKE_ENV_FILE_NAME: &str = "lake-env.txt";
 /// Characters of Lake output kept in an error.
 #[cfg(unix)]
 const LAKE_DETAIL_CHARS: usize = 2000;
@@ -65,9 +70,9 @@ pub struct SemanticSearchRuntimeBuild {
     /// Lean sysroot whose `bin/lake` runs the build, with `LEAN_SYSROOT` set
     /// to it.
     pub lean_sysroot: PathBuf,
-    /// Limit on the wait for the cache entry's lock, and on the Lake run that
-    /// follows, each on its own. A Lake run past it is stopped with its
-    /// process group.
+    /// Limit on the wait for the cache entry's lock, and apart from that on
+    /// the Lake runs that follow, which share it: `lake build`, then
+    /// `lake env`. A Lake run past it is stopped with its process group.
     pub timeout: Duration,
 }
 
@@ -86,13 +91,13 @@ pub struct SemanticSearchSourcePackageRequest {
 /// Built `LeanSemanticSearch` modules plus package provenance.
 ///
 /// The paths come from a Lake build that finished, or from Lake's report that
-/// the modules are current. Put [`module_dir`](Self::module_dir) on
-/// `LEAN_PATH` to import the modules, and run [`driver`](Self::driver) to
-/// answer a search.
+/// the modules are current, and from Lake's answer to `lake env`. Put
+/// [`lean_path`](Self::lean_path) on `LEAN_PATH` to import the modules, and
+/// run [`driver`](Self::driver) to answer a search.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticSearchRuntime {
     package_root: PathBuf,
-    module_dir: PathBuf,
+    lean_path: Vec<PathBuf>,
     driver: PathBuf,
     provenance: SemanticSearchRuntimeProvenance,
 }
@@ -105,17 +110,19 @@ impl SemanticSearchRuntime {
         &self.package_root
     }
 
-    /// Canonical directory of the built `.olean` files, inside
-    /// [`package_root`](Self::package_root).
-    pub fn module_dir(&self) -> &Path {
-        &self.module_dir
+    /// The directories of built `.olean` files that Lake puts on `LEAN_PATH`
+    /// for this package, in Lake's order: dependencies first, the package
+    /// last. Lake's own library directory is left out; Lean finds it in its
+    /// sysroot. Join them with [`std::env::join_paths`].
+    pub fn lean_path(&self) -> &[PathBuf] {
+        &self.lean_path
     }
 
     /// The driver's run file, inside [`package_root`](Self::package_root).
     ///
     /// A host answers one search by running
     /// `<lean_sysroot>/bin/lean --run <driver> SETUP REQUEST` with
-    /// [`module_dir`](Self::module_dir) on `LEAN_PATH` and `LEAN_SYSROOT` set
+    /// [`lean_path`](Self::lean_path) on `LEAN_PATH` and `LEAN_SYSROOT` set
     /// to the sysroot. `SETUP` is a file holding what `lake setup-file`
     /// printed for the goal's source file; `REQUEST` is a file holding the
     /// contract crate's `DriverRequest` as JSON. The driver prints one line
@@ -250,6 +257,12 @@ enum ErrorKind {
     #[cfg(unix)]
     #[error("`lake build --no-build {LIBRARY_NAME}` reports that {} needs a build", package_root.display())]
     NeedsBuild { package_root: PathBuf },
+    #[cfg(unix)]
+    #[error("could not learn the semantic-search runtime's import path from Lake: {source}")]
+    LeanPath {
+        #[source]
+        source: LinkDiagnostics,
+    },
 }
 
 /// How a Lake run that did not succeed ended.
@@ -281,16 +294,19 @@ impl std::fmt::Display for LakeOutcome {
 
 /// Build the packaged runtime's Lean modules for one toolchain.
 ///
-/// This materializes the package under the cache root and runs
-/// `lake build LeanSemanticSearch` there with the Lake of `lean_sysroot`. A
-/// file lock on the cache entry makes calls on one cache take turns. Nothing
-/// may load the modules while a build runs, so a host builds before it serves
-/// and then uses [`open`]. The input's `timeout` limits the wait for the lock
-/// and the Lake run, and `cancelled` stops either sooner.
+/// This materializes the package under the cache root, runs
+/// `lake build LeanSemanticSearch` there with the Lake of `lean_sysroot`, and
+/// then asks Lake for the import path with `lake env`. A file lock on the
+/// cache entry makes calls on one cache take turns. Nothing may load the
+/// modules while a build runs, so a host builds before it serves and then
+/// uses [`open`]. The input's `timeout` limits the wait for the lock and,
+/// on its own, the two Lake runs together; `cancelled` stops any of them
+/// sooner.
 ///
 /// # Errors
 ///
-/// Returns [`Error`] on cancellation, materialization, timeout or Lake failure.
+/// Returns [`Error`] on cancellation, materialization, timeout or Lake
+/// failure, or when `lake env` gives no usable import path.
 #[cfg(unix)]
 pub fn build(input: SemanticSearchRuntimeBuild, cancelled: impl Fn() -> bool) -> Result<SemanticSearchRuntime, Error> {
     run_in_package(input, &["build", LIBRARY_NAME], &cancelled)
@@ -299,14 +315,16 @@ pub fn build(input: SemanticSearchRuntimeBuild, cancelled: impl Fn() -> bool) ->
 /// Open the runtime that [`build`] made, without building it.
 ///
 /// Lake decides whether the modules are current: this runs
-/// `lake build --no-build LeanSemanticSearch`, which builds nothing. If the
-/// cache entry is missing, this writes its source files first. The input's
-/// `timeout` limits the wait for the lock and the Lake run.
+/// `lake build --no-build LeanSemanticSearch`, which builds nothing, and then
+/// `lake env` for the import path. If the cache entry is missing, this writes
+/// its source files first. The input's `timeout` limits the wait for the
+/// lock and, on its own, the two Lake runs together.
 ///
 /// # Errors
 ///
-/// Returns [`Error`] on materialization or Lake failure. When the modules are
-/// missing or stale, [`Error::needs_build`] is true.
+/// Returns [`Error`] on materialization or Lake failure, or when `lake env`
+/// gives no usable import path. When the modules are missing or stale,
+/// [`Error::needs_build`] is true.
 #[cfg(unix)]
 pub fn open(input: SemanticSearchRuntimeBuild) -> Result<SemanticSearchRuntime, Error> {
     run_in_package(input, &["build", "--no-build", LIBRARY_NAME], &|| false)
@@ -324,40 +342,81 @@ fn run_in_package(
     let timeout = input.timeout;
     with_materialized_source_package(&request, timeout, cancelled, |materialized| {
         let package_root = canonicalize(&materialized.project_root, "resolve semantic-search runtime package")?;
+        // Both Lake runs share one limit, counted from here.
+        let started = Instant::now();
         let mut lake = Command::new(input.lean_sysroot.join("bin/lake"));
         lake.env("LEAN_SYSROOT", &input.lean_sysroot)
             .args(args)
             .current_dir(&package_root);
         let command = args.join(" ");
-        let status = run_lake(lake, &command, &package_root, timeout, cancelled)?;
+        let status = run_lake(lake, &command, &package_root, None, started, timeout, cancelled)?;
         if status.code() == Some(3) && args.contains(&"--no-build") {
             return Err(ErrorKind::NeedsBuild { package_root }.into());
         }
         if !status.success() {
             return Err(lake_error(&command, &package_root, LakeOutcome::Failed(status)).into());
         }
-        let module_dir = canonicalize(
-            &package_root.join(".lake/build/lib/lean"),
-            "find built semantic-search modules",
-        )?;
+        let lean_path = lean_path(&package_root, &input.lean_sysroot, started, timeout, cancelled)?;
         let driver = package_root.join(DRIVER_FILE_NAME);
         Ok(SemanticSearchRuntime {
             package_root,
-            module_dir,
+            lean_path,
             driver,
             provenance,
         })
     })
 }
 
-/// Run Lake in its own process group with output to the package's log, and
-/// return its exit status. Passing `limit`, or cancellation, stops the whole
-/// group.
+/// Ask Lake for the import path: run the `lake env` command that lean-rs
+/// builds, under the build's limit and in a process group of its own, and
+/// read its answer with lean-rs. A failed run is reported as a failed build
+/// is.
+#[cfg(unix)]
+fn lean_path(
+    package_root: &Path,
+    lean_sysroot: &Path,
+    started: Instant,
+    limit: Duration,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Vec<PathBuf>, ErrorKind> {
+    let workspace = LakeWorkspace::new(package_root).lean_sysroot(lean_sysroot);
+    let lake = workspace
+        .lean_path_command()
+        .map_err(|source| ErrorKind::LeanPath { source })?;
+    let command = "env";
+    let answer = package_root.join(LAKE_ENV_FILE_NAME);
+    let status = run_lake(lake, command, package_root, Some(&answer), started, limit, cancelled)?;
+    if !status.success() {
+        return Err(lake_error(command, package_root, LakeOutcome::Failed(status)));
+    }
+    let stdout = fs::read(&answer).map_err(|source| ErrorKind::Io {
+        action: "read what `lake env` printed",
+        path: answer.clone(),
+        source,
+    })?;
+    // Lake's messages are in the log; a successful answer is on stdout alone.
+    let output = Output {
+        status,
+        stdout,
+        stderr: Vec::new(),
+    };
+    workspace
+        .read_lean_path(&output)
+        .map_err(|source| ErrorKind::LeanPath { source })
+}
+
+/// Run Lake in its own process group and return its exit status. Standard
+/// output goes to `answer` when the caller reads it, and otherwise to a fresh
+/// log in the package root; standard error goes to the log, after what is
+/// there when `answer` is given. Passing `limit` since `started`, or
+/// cancellation, stops the whole group.
 #[cfg(unix)]
 fn run_lake(
     mut lake: Command,
     command: &str,
     package_root: &Path,
+    answer: Option<&Path>,
+    started: Instant,
     limit: Duration,
     cancelled: &impl Fn() -> bool,
 ) -> Result<ExitStatus, ErrorKind> {
@@ -366,12 +425,23 @@ fn run_lake(
         package_root: package_root.to_path_buf(),
         source,
     };
-    let log = fs::File::create(package_root.join(LAKE_LOG_FILE_NAME)).map_err(spawn_error)?;
-    lake.stdin(Stdio::null())
-        .stdout(log.try_clone().map_err(spawn_error)?)
-        .stderr(log);
+    let log_path = package_root.join(LAKE_LOG_FILE_NAME);
+    let (stdout, stderr) = match answer {
+        None => {
+            let log = fs::File::create(&log_path).map_err(spawn_error)?;
+            (log.try_clone().map_err(spawn_error)?, log)
+        }
+        Some(answer) => (
+            fs::File::create(answer).map_err(spawn_error)?,
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)
+                .map_err(spawn_error)?,
+        ),
+    };
+    lake.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
     let mut group = OwnedCommandGroup::spawn(lake).map_err(spawn_error)?;
-    let started = Instant::now();
     // When a stop was asked for, and the outcome to report once the group
     // closes. `None` means Lake itself exited and only leftovers were stopped.
     let mut stopping: Option<(Instant, Option<LakeOutcome>)> = None;
@@ -489,7 +559,6 @@ fn source_package_request(
         .into_iter()
         .map(PathBuf::from)
         .collect(),
-        manifest_policy: SourcePackageManifestPolicy::ZeroPackages,
     })
 }
 
@@ -786,16 +855,33 @@ mod tests {
         Ok(())
     }
 
-    /// A Lean sysroot whose `bin/lake` is the given shell script.
+    /// A Lean sysroot whose `bin/lake` is the given shell script, with the
+    /// library directory real Lake ends its `LEAN_PATH` with.
     #[cfg(unix)]
     fn fake_sysroot(root: &Path, script: &str) -> Result<PathBuf, String> {
         use std::os::unix::fs::PermissionsExt as _;
-        let bin = root.join("sysroot/bin");
+        let sysroot = root.join("sysroot");
+        let library = sysroot.join("lib/lean");
+        fs::create_dir_all(&library).map_err(|error| error.to_string())?;
+        fs::write(library.join("Lake.olean"), b"").map_err(|error| error.to_string())?;
+        let bin = sysroot.join("bin");
         fs::create_dir_all(&bin).map_err(|error| error.to_string())?;
         let lake = bin.join("lake");
         fs::write(&lake, format!("#!/bin/sh\n{script}\n")).map_err(|error| error.to_string())?;
         fs::set_permissions(&lake, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
-        Ok(root.join("sysroot"))
+        Ok(sysroot)
+    }
+
+    /// What a fake `lake env` prints: a dependency's modules and the
+    /// package's, then the toolchain's library, in the order real Lake uses.
+    #[cfg(unix)]
+    const FAKE_LAKE_ENV: &str = r#"echo "LEAN_PATH=/dependency/modules:$(pwd -P)/modules:$LEAN_SYSROOT/lib/lean""#;
+
+    /// A fake Lake that sleeps in one command, `build` or `env`, and answers
+    /// at once otherwise.
+    #[cfg(unix)]
+    fn lake_slow_in(stage: &str) -> String {
+        format!(r#"if [ "$1" = {stage} ]; then sleep 30; fi; {FAKE_LAKE_ENV}"#)
     }
 
     /// A build request on the test's cache with a limit no test reaches by
@@ -834,9 +920,16 @@ mod tests {
     #[cfg(unix)]
     fn open_returns_current_modules_and_reports_a_needed_build() -> Result<(), String> {
         let temp = temp_cache()?;
-        let current = fake_sysroot(temp.path(), "mkdir -p .lake/build/lib/lean && exit 0")?;
+        let current = fake_sysroot(temp.path(), &format!(r#"if [ "$1" = env ]; then {FAKE_LAKE_ENV}; fi"#))?;
         let runtime = super::open(runtime_build(temp.path(), current)).map_err(|error| error.to_string())?;
-        assert!(runtime.module_dir().starts_with(runtime.package_root()));
+        assert_eq!(
+            runtime.lean_path(),
+            [
+                PathBuf::from("/dependency/modules"),
+                runtime.package_root().join("modules")
+            ],
+            "the import path is Lake's, in its order, without the toolchain's library"
+        );
         assert_eq!(
             runtime.driver(),
             runtime.package_root().join("LeanSemanticSearchDriver.lean")
@@ -857,7 +950,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn a_failed_build_reports_the_end_of_lake_output() -> Result<(), String> {
+    fn a_failed_lake_run_reports_the_end_of_its_output() -> Result<(), String> {
         let temp = temp_cache()?;
         let failing = fake_sysroot(temp.path(), "echo progress; echo 'error: build failed' >&2; exit 1")?;
         let error = super::build(runtime_build(temp.path(), failing), || false)
@@ -868,6 +961,39 @@ mod tests {
         assert!(message.contains("`lake build LeanSemanticSearch`"), "{message}");
         assert!(message.contains("failed with exit status: 1"), "{message}");
         assert!(message.ends_with("progress error: build failed"), "{message}");
+
+        // A failed `lake env` ends with its messages, after the build's.
+        let failing = fake_sysroot(
+            temp.path(),
+            r#"if [ "$1" = env ]; then echo 'error: no workspace' >&2; exit 1; fi; echo built"#,
+        )?;
+        let error = super::build(runtime_build(temp.path(), failing), || false)
+            .err()
+            .ok_or("`lake env` fails")?;
+        let message = error.to_string();
+        assert!(message.contains("`lake env`"), "{message}");
+        assert!(message.contains("failed with exit status: 1"), "{message}");
+        assert!(message.ends_with("built error: no workspace"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_unusable_import_path_answer_is_an_error() -> Result<(), String> {
+        let temp = temp_cache()?;
+        let lake = fake_sysroot(temp.path(), r#"if [ "$1" = env ]; then echo "PATH=/bin"; fi"#)?;
+        let error = super::build(runtime_build(temp.path(), lake), || false)
+            .err()
+            .ok_or("Lake names no import path")?;
+        assert!(
+            matches!(
+                &error,
+                Error(ErrorKind::LeanPath {
+                    source: lean_toolchain::LinkDiagnostics::LakeAnswerInvalid { .. },
+                })
+            ),
+            "{error}"
+        );
         Ok(())
     }
 
@@ -876,39 +1002,68 @@ mod tests {
     fn cancellation_stops_a_running_lake() -> Result<(), String> {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        let temp = temp_cache()?;
-        let slow = fake_sysroot(temp.path(), "sleep 30")?;
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let signal = Arc::clone(&cancelled);
-        let canceller = thread::spawn(move || {
-            thread::sleep(std::time::Duration::from_millis(300));
-            signal.store(true, Ordering::SeqCst);
-        });
-        let started = std::time::Instant::now();
-        let error = super::build(runtime_build(temp.path(), slow), || cancelled.load(Ordering::SeqCst))
-            .err()
-            .ok_or("the run is cancelled")?;
-        canceller.join().map_err(|_| "canceller panicked".to_owned())?;
-        assert!(error.to_string().contains("was cancelled and stopped"), "{error}");
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        for stage in ["build", "env"] {
+            let temp = temp_cache()?;
+            let slow = fake_sysroot(temp.path(), &lake_slow_in(stage))?;
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let signal = Arc::clone(&cancelled);
+            let canceller = thread::spawn(move || {
+                thread::sleep(std::time::Duration::from_millis(300));
+                signal.store(true, Ordering::SeqCst);
+            });
+            let started = std::time::Instant::now();
+            let error = super::build(runtime_build(temp.path(), slow), || cancelled.load(Ordering::SeqCst))
+                .err()
+                .ok_or("the run is cancelled")?;
+            canceller.join().map_err(|_| "canceller panicked".to_owned())?;
+            let message = error.to_string();
+            assert!(message.contains(&format!("`lake {stage}")), "{message}");
+            assert!(message.contains("was cancelled and stopped"), "{message}");
+            assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        }
         Ok(())
     }
 
     #[test]
     #[cfg(unix)]
     fn the_callers_timeout_stops_a_running_lake() -> Result<(), String> {
+        for stage in ["build", "env"] {
+            let temp = temp_cache()?;
+            let slow = fake_sysroot(temp.path(), &lake_slow_in(stage))?;
+            let mut input = runtime_build(temp.path(), slow);
+            input.timeout = std::time::Duration::from_millis(300);
+            let started = std::time::Instant::now();
+            let error = super::build(input, || false).err().ok_or("the run times out")?;
+            assert!(!error.needs_build());
+            let message = error.to_string();
+            assert!(message.contains(&format!("`lake {stage}")), "{message}");
+            assert!(
+                message.contains("ran past its 300ms limit and was stopped"),
+                "{message}"
+            );
+            assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        }
+        Ok(())
+    }
+
+    /// `lake env` gets what the build left of the limit, not a limit of its
+    /// own: each run fits in the limit alone, and the two together do not.
+    #[test]
+    #[cfg(unix)]
+    fn one_limit_covers_both_lake_runs() -> Result<(), String> {
         let temp = temp_cache()?;
-        let slow = fake_sysroot(temp.path(), "sleep 30")?;
-        let mut input = runtime_build(temp.path(), slow);
-        input.timeout = std::time::Duration::from_millis(300);
-        let started = std::time::Instant::now();
-        let error = super::build(input, || false).err().ok_or("the run times out")?;
-        assert!(!error.needs_build());
-        assert!(
-            error.to_string().contains("ran past its 300ms limit and was stopped"),
-            "{error}"
-        );
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        let lake = fake_sysroot(
+            temp.path(),
+            &format!(r#"case "$1" in build) sleep 1 ;; env) sleep 2; {FAKE_LAKE_ENV} ;; esac"#),
+        )?;
+        let mut input = runtime_build(temp.path(), lake);
+        input.timeout = std::time::Duration::from_millis(2500);
+        let error = super::build(input, || false)
+            .err()
+            .ok_or("the two runs pass the limit")?;
+        let message = error.to_string();
+        assert!(message.contains("`lake env`"), "{message}");
+        assert!(message.contains("ran past its 2.5s limit and was stopped"), "{message}");
         Ok(())
     }
 

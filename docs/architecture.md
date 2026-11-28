@@ -16,9 +16,9 @@ how a host shows results.
 | Faithful | Features come from elaborated expressions: a declaration's type, or a goal's target and local context, never printed text | `testProofGoalFeatures`, `testProofGoalSeesTheHeader` |
 | Opaque | Callers get keys only as tokens to compare, and ranks with feature families; never expressions, key encodings, scores or postings | `testDeclarationFeatures`, `public_results_expose_no_audit_vocabulary_or_raw_keys` |
 | Versioned | Each envelope names its schema, command and feature versions, and a host refuses another release's reply before it reads a row | `each_envelope_field_is_checked`, `the_version_is_checked_before_the_rows` |
-| Bounded | Each retrieval lane keeps at most `limit` candidates, a key too many declarations carry is skipped, and the caller's timeout stops each `lake build` | `bounded_top_k_records_saturation_without_panicking`, `high_fanout_role_postings_are_pruned_with_stable_diagnostics`, `the_callers_timeout_stops_a_running_lake` |
+| Bounded | Each retrieval lane keeps at most `limit` candidates, a key too many declarations carry is skipped, and the caller's timeout stops a call's `lake build` and `lake env`, which share it | `bounded_top_k_records_saturation_without_panicking`, `high_fanout_role_postings_are_pruned_with_stable_diagnostics`, `the_callers_timeout_stops_a_running_lake`, `one_limit_covers_both_lake_runs` |
 | Deterministic | The same rows and anchor give the same ranks in any corpus order, and a statement's keys stay fixed within one version | `ties_break_on_declaration_id`, `fan_out_merges_candidates_from_every_corpus`, `testGoldenFingerprints` |
-| Contained | Each `lake build` runs in its own process group, and a timeout or cancel stops the group | `cancellation_stops_a_running_lake`, `the_callers_timeout_stops_a_running_lake` |
+| Contained | Each `lake build` and `lake env` runs in its own process group, and a timeout or cancel stops the group | `cancellation_stops_a_running_lake`, `the_callers_timeout_stops_a_running_lake` |
 | Lake-native | Lake decides what to build, whether the modules are current, and the import path; search reads only its own payload's manifest | `open_returns_current_modules_and_reports_a_needed_build`, `scripts/check-lake-native.sh` |
 
 ## Who owns what
@@ -29,7 +29,7 @@ how a host shows results.
 | `contract` crate | The JSON that crosses repositories: requests, rows, envelopes, diagnostics, version constants, the driver's request and reply, and the one check on a reply | Ranking; storage |
 | `retrieval` crate | Ranking over feature rows, the `Corpus` trait, the rule that merges candidates with lexical hits, and `RETRIEVAL_POLICY_VERSION` | Storage; corpus identity; display; scores in its output |
 | `runtime` crate | The Lean payload and its digest, the cache entry, and the Lake runs that build and open it | A Lean process; imports; when to build |
-| lean-rs (`lean-toolchain`) | Copying a source package into a locked cache entry, process groups, and `lake env` | Search semantics |
+| lean-rs (`lean-toolchain`) | Copying a source package into a locked cache entry, process groups, and the `lake env` command and its answer | Search semantics |
 | A host | The Lean process and its limits, the search path roots, the module setup, when to build, and what it shows | Search semantics |
 
 Put new code in the lowest part that owns its inputs. When one Lake command answers a question, ask Lake. Name no host:
@@ -274,10 +274,12 @@ than it shows.
 
 `build(input, cancelled)` copies the payload into a cache entry and runs `lake build LeanSemanticSearch` there, with the
 Lake of `input.lean_sysroot`. `open(input)` runs `lake build --no-build LeanSemanticSearch`, which builds nothing: when
-Lake exits 3, the modules need a build and `Error::needs_build()` is true. Both return a `SemanticSearchRuntime` with
-`package_root()`, `lean_path()`, `driver()` and `provenance()`. `lean_path()` holds the entries Lake puts on
-`LEAN_PATH`, in Lake's order and without Lake's own library directory; lean-rs asks Lake with `lake env`, which builds
-nothing. Nothing may load the modules while a build writes them, so a host builds before it serves, then opens.
+Lake exits 3, the modules need a build and `Error::needs_build()` is true. Each then runs `lake env`, which builds
+nothing, to learn the import path. Both return a `SemanticSearchRuntime` with `package_root()`, `lean_path()`,
+`driver()` and `provenance()`. `lean_path()` holds the entries Lake puts on `LEAN_PATH`, in Lake's order and without
+Lake's own library directory: lean-rs builds the `lake env` command and reads its answer, and the runtime runs it. A
+`lake env` that fails or prints no usable `LEAN_PATH` is an error. Nothing may load the modules while a build writes
+them, so a host builds before it serves, then opens.
 
 The payload under `crates/runtime/runtime/` copies the runtime files of `lean/` byte for byte. It leaves out the tests,
 `Main.lean`, build outputs and `lean-toolchain`. `lean/VENDORING.md` lists its files and gives the command for its
@@ -289,9 +291,11 @@ The cache entry sits under the caller's `cache_root`, keyed by the digest and th
 writes a fresh `lean-toolchain` from `toolchain_label`, renames the Lake package to `lean_semantic_search` in the
 lakefile, and records provenance in `semantic-search-runtime.json`. A warm entry with the same provenance is reused; any
 other is copied again. A file lock makes calls on one entry take turns. `input.timeout` limits the wait for that lock
-and, on its own, the Lake run, so one call may wait that long and then run Lake that long. `lake build` runs in its own
-process group, and the timeout or `cancelled` stops the group; the error names the limit. Lake's output goes to
-`lake-output.log` in the package root, and an error message ends with its last 2,000 characters on one line.
+and, on its own, the Lake runs that follow: `lake build` and then `lake env` share one limit, so one call may wait that
+long and then run Lake that long. Each Lake run has its own process group, and the timeout or `cancelled` stops the
+group; the error names the command and the limit. Lake's messages go to `lake-output.log` in the package root, the
+build's output first and then what `lake env` printed on standard error, and an error message ends with the log's last
+2,000 characters on one line. What `lake env` printed on standard output goes to `lake-env.txt` beside it.
 
 `materialize_source_package(request)` copies the payload for a Lake project that requires the package and builds it
 itself. It starts no compiler.
@@ -306,8 +310,9 @@ itself. It starts no compiler.
 | Calls on one entry take turns | `concurrent_materialization_serializes_same_entry` |
 | A cancelled build copies nothing and starts no Lake | `cancelled_build_never_materializes_or_launches` |
 | `open` returns Lake's import path and the driver when Lake reports the modules current, and `needs_build` when it exits 3 | `open_returns_current_modules_and_reports_a_needed_build` |
-| A failed build names its command and status and ends with Lake's last output, on one line | `a_failed_build_reports_the_end_of_lake_output`, `lake_detail_keeps_the_end_of_the_output_on_one_line` |
-| Cancel and the timeout stop a running Lake, and the timeout also limits the wait for the lock | `cancellation_stops_a_running_lake`, `the_callers_timeout_stops_a_running_lake`, `the_callers_timeout_limits_the_wait_for_the_lock` |
+| A failed Lake run names its command and status and ends with Lake's last output, on one line | `a_failed_lake_run_reports_the_end_of_its_output`, `lake_detail_keeps_the_end_of_the_output_on_one_line` |
+| A `lake env` answer with no usable `LEAN_PATH` is an error | `an_unusable_import_path_answer_is_an_error` |
+| Cancel and the timeout stop a running `lake build` or `lake env`, the two share one limit, and the timeout also limits the wait for the lock | `cancellation_stops_a_running_lake`, `the_callers_timeout_stops_a_running_lake`, `one_limit_covers_both_lake_runs`, `the_callers_timeout_limits_the_wait_for_the_lock` |
 | A real build, warm build and open agree, and the driver they ship answers | `build_and_open_against_explicit_sysroot` |
 
 ## Where the tests live

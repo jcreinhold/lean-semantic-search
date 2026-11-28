@@ -11,11 +11,6 @@
 # One exception: `ensure_zero_package_manifest` in crates/runtime/src/lib.rs.
 # It reads the runtime payload's own manifest and refuses a payload that names a
 # package, so a build of the payload fetches nothing.
-#
-# TEMPORARY_LINE allows the one line where the runtime finds its built modules
-# under `.lake` itself, until it asks `lake env` for its import path. Once that
-# line is gone, the check fails until you delete TEMPORARY_FILE and
-# TEMPORARY_LINE.
 
 set -euo pipefail
 
@@ -37,9 +32,6 @@ PATTERNS=(
 	-e '\.(olean|ilean|so|dylib)"'   # a build output named by hand
 )
 
-TEMPORARY_FILE='crates/runtime/src/lib.rs'
-TEMPORARY_LINE='&package_root.join(".lake/build/lib/lean"),'
-
 files=()
 while IFS= read -r -d '' file; do
 	if [[ -f "$file" ]]; then
@@ -52,31 +44,18 @@ if ((${#files[@]} == 0)); then
 	exit 2
 fi
 
-# Print each shipped line as FILE:LINE: TEXT, leaving out test modules, the
-# exception's body and the temporary line. Exit 3 if the temporary line is gone.
-status=0
-shipped="$(awk -v temporary_file="$TEMPORARY_FILE" -v temporary_line="$TEMPORARY_LINE" '
+# Print each shipped line as FILE:LINE: TEXT, leaving out test modules and the
+# exception's body.
+shipped="$(awk '
 	FNR == 1 { tests = 0; exempt = 0 }
 	/^mod tests \{$/ { tests = 1 }
 	tests { next }
 	/^fn ensure_zero_package_manifest\(/ { exempt = 1 }
 	exempt { if ($0 == "}") exempt = 0; next }
-	{
-		text = $0
-		sub(/^[ \t]+/, "", text)
-		if (FILENAME == temporary_file && text == temporary_line) { temporary_seen = 1; next }
-		print FILENAME ":" FNR ": " $0
-	}
-	END { if (temporary_line != "" && !temporary_seen) exit 3 }
-' "${files[@]}")" || status=$?
-if ((status == 3)); then
-	printf '%s no longer holds %s; delete TEMPORARY_FILE and TEMPORARY_LINE from %s\n' \
-		"$TEMPORARY_FILE" "$TEMPORARY_LINE" "$0" >&2
-	exit 1
-elif ((status != 0)); then
-	exit "$status"
-fi
+	{ print FILENAME ":" FNR ": " $0 }
+' "${files[@]}")"
 
+status=0
 hits="$(rg "${PATTERNS[@]}" <<<"$shipped")" || status=$?
 if ((status == 0)); then
 	printf 'shipped code reads Lake files; ask Lake instead (see %s):\n%s\n' "$0" "$hits" >&2

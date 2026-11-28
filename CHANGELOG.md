@@ -12,11 +12,11 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ### Added
 
-- The runtime ships a Lean driver. A host runs `lean --run <driver> SETUP REQUEST` with the built modules on
-  `LEAN_PATH`, where `SemanticSearchRuntime::driver()` names the run file, `SETUP` holds what `lake setup-file` printed
-  for the goal's source file, and `REQUEST` holds a `DriverRequest`. The driver installs the request's roots as the
-  module search path, answers the proof-goal and declaration requests, and prints both envelopes as one line of JSON.
-  `lake build LeanSemanticSearch` compiles it with the rest of the library.
+- The runtime ships a Lean driver. A host runs `lean --run <driver> SETUP REQUEST` with
+  `SemanticSearchRuntime::lean_path()` on `LEAN_PATH`, where `driver()` names the run file, `SETUP` holds what
+  `lake setup-file` printed for the goal's source file, and `REQUEST` holds a `DriverRequest`. The driver installs the
+  request's roots as the module search path, answers the proof-goal and declaration requests, and prints both envelopes
+  as one line of JSON. `lake build LeanSemanticSearch` compiles it with the rest of the library.
 - `DriverRequest`, `DriverReply` and `ReplyError` in the contract. `DriverReply::parse` reads the driver's output and is
   the one check on it: each envelope must carry the contract's schema, command and feature versions. The driver does not
   check its own reply or bound its output; the host's capture limit bounds it.
@@ -31,14 +31,22 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ### Changed
 
+- Breaking: builds against lean-rs 0.13 (`lean-toolchain` 0.13.0); `cargo deny` refuses older lean-rs crates. lean-rs no
+  longer reads the payload's Lake manifest, so `ensure_zero_package_manifest` is the one check that it names no package.
+- Breaking: `SemanticSearchRuntime::lean_path()` replaces `module_dir()`. After `lake build`, `build` and `open` run
+  `lake env`, which builds nothing, and `lean_path()` holds the directories Lake puts on `LEAN_PATH` for the package,
+  dependencies first, without Lake's own library directory. Join them with `std::env::join_paths` for `LEAN_PATH`. The
+  runtime no longer names a directory under `.lake` itself. A `lake env` that fails, runs past the limit or prints no
+  usable `LEAN_PATH` is an error. Its standard output goes to `lake-env.txt` in the package root and its standard error
+  to the end of `lake-output.log`.
 - Breaking: each declaration row (`FeatureRow`) carries `module`, the module that defines the declaration; `name`, its
   full Lean name; and `kind`, a `DeclarationKind`. Lean reads the kind from the declaration: `axiom`, `definition`,
   `theorem`, `opaque`, `quot`, `inductive`, `constructor`, `recursor`, or `instance`, which a definition or theorem
   registered as an instance reports. Callers read `module` and `name` instead of parsing `declaration_id`. The
   declaration command version moves to `declaration_features.v2`; the feature version stays `features.roles.v3`.
 - Breaking: `SemanticSearchRuntimeBuild` has a `timeout` field in place of the fixed two-minute limit. It limits the
-  wait for the cache entry's lock and, on its own, the Lake run of `build` or `open`; a Lake run past it is stopped with
-  its process group, and the error names the limit.
+  wait for the cache entry's lock and, on its own, the Lake runs of `build` or `open`, which share it: `lake build` and
+  then `lake env`. A Lake run past it is stopped with its process group, and the error names the limit.
 - The materialized runtime package keeps the payload's Lake manifest unchanged; only the lakefile renames the package.
   The runtime no longer parses the manifest to rename it, since Lake does not compare its root name with the package's.
 - The design notes are one file, `docs/architecture.md`: the goal, the requirements, who owns what, and each invariant
