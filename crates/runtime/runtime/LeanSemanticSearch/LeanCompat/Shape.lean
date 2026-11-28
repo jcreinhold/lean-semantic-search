@@ -102,10 +102,43 @@ structure SourceSpan where
   endColumn : Nat
   deriving Repr
 
+/-- The sort of declaration a feature row describes. It follows Lean's constant
+    kinds, except that a definition or theorem registered as an instance is
+    `inst`: a search cares what the declaration is for, not how Lean stores it. -/
+inductive DeclarationKind where
+  | «axiom»
+  | defn
+  | thm
+  | «opaque»
+  | quot
+  | induct
+  | ctor
+  | recursor
+  | inst
+  deriving BEq, Repr
+
+/-- The word a feature row carries for a kind. `crates/contract` names the same
+    words, so the two sides change together. -/
+def DeclarationKind.label : DeclarationKind → String
+  | .axiom => "axiom"
+  | .defn => "definition"
+  | .thm => "theorem"
+  | .opaque => "opaque"
+  | .quot => "quot"
+  | .induct => "inductive"
+  | .ctor => "constructor"
+  | .recursor => "recursor"
+  | .inst => "instance"
+
 /-- A declaration selected for extraction. No `ConstantInfo`, `Environment`, or
     `DeclarationRanges` crosses this boundary. -/
 structure DeclSource where
   declarationId : String
+  /-- The module that defines the declaration. -/
+  module : Lean.Name
+  /-- The declaration's full name. -/
+  name : Lean.Name
+  kind : DeclarationKind
   statement : StatementShape
   range? : Option SourceSpan
   generated : Bool

@@ -7,7 +7,8 @@
 //! its storage or duplicate-audit concerns.
 
 use lean_semantic_search_contract::{
-    DeclarationFeatureRow, Fingerprints, OpaqueFeatureKey, ProofGoalFeatureRow, RoleFeature, SEMANTIC_FEATURE_VERSION,
+    DeclarationFeatureRow, DeclarationKind, Fingerprints, OpaqueFeatureKey, ProofGoalFeatureRow, RoleFeature,
+    SEMANTIC_FEATURE_VERSION,
 };
 use lean_semantic_search_retrieval::{
     Anchor, Candidate, Corpus, FeatureFamily, Retrieval, SemanticIndex, retrieve_across,
@@ -48,6 +49,9 @@ fn declaration_with_markers(
 ) -> DeclarationFeatureRow {
     DeclarationFeatureRow {
         declaration_id: id.to_owned(),
+        module: "Fixture".to_owned(),
+        name: id.to_owned(),
+        kind: DeclarationKind::Theorem,
         feature_version: SEMANTIC_FEATURE_VERSION.to_owned(),
         fingerprints,
         role_features,

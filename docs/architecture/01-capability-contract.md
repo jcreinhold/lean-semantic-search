@@ -76,17 +76,20 @@ Declaration and proof-goal feature responses use the same envelope:
 {
   "schema_version": "lean-semantic-search.capability.v1",
   "command": "declaration_features",
-  "command_version": "declaration_features.v1",
+  "command_version": "declaration_features.v2",
   "feature_version": "features.roles.v3",
   "rows": [],
   "diagnostics": []
 }
 ```
 
-Declaration rows include declaration ids, opaque fingerprints, role features, binder counts, low-signal markers, and
-bounded source spans when Lean can recover ranges. Proof-goal rows include goal ids, opaque fingerprints, role features,
-and low-signal markers. Rows must not include raw expressions, feature-key encodings, storage records, downstream report
-fields, rendered goals, or transport response types.
+Declaration rows include declaration ids, the defining module, the full declaration name, the kind, opaque fingerprints,
+role features, binder counts, low-signal markers, and bounded source spans when Lean can recover ranges. Callers compare
+declaration ids and read `module` and `name` rather than parse ids. Lean reads the kind from the declaration: `axiom`,
+`definition`, `theorem`, `opaque`, `quot`, `inductive`, `constructor`, `recursor`, or `instance`. A definition or
+theorem that Lean registered as an instance reports `instance`. Proof-goal rows include goal ids, opaque fingerprints,
+role features, and low-signal markers. Rows must not include raw expressions, feature-key encodings, storage records,
+downstream report fields, rendered goals, or transport response types.
 
 ## Versioning
 
@@ -96,7 +99,7 @@ fields, rendered goals, or transport response types.
 | `canonical.expr.v3` | Canonical expression fingerprint algorithm. |
 | `features.role_key.v1` | Private role-feature key algorithm; Lean only, since role keys are opaque to Rust. |
 | `features.roles.v3` | Semantic feature-row algorithm. |
-| `declaration_features.v1` | Declaration feature command schema. |
+| `declaration_features.v2` | Declaration feature command schema. v2 adds `module`, `name`, and `kind` to each row. |
 | `proof_goal_features.v1` | Proof-goal feature command schema. |
 
 Ranking carries its own `RETRIEVAL_POLICY_VERSION` in `crates/retrieval`; see [03-retrieval.md](03-retrieval.md).

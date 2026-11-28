@@ -133,7 +133,7 @@ These constrain changes more than the compiler does:
 - Prefer concrete private modules over traits until two real implementations exist, as they do for `Corpus`.
 - Public DTOs crossing repository boundaries must carry a schema or algorithm version field. The current versions:
   capability schema `lean-semantic-search.capability.v1`, canonical `canonical.expr.v3`, feature rows
-  `features.roles.v3`, declaration command `declaration_features.v1`, proof-goal command `proof_goal_features.v1`. Each
+  `features.roles.v3`, declaration command `declaration_features.v2`, proof-goal command `proof_goal_features.v1`. Each
   is a constant in `contract` with a Lean mirror. The role-key version `features.role_key.v1` lives only in Lean: it
   prefixes opaque keys, which Rust never parses.
 - Command failures stay inside the envelope as structured diagnostics (rows `[]` + an error diagnostic) rather than

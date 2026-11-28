@@ -16,7 +16,7 @@ pub const CAPABILITY_SCHEMA_VERSION: &str = "lean-semantic-search.capability.v1"
 pub const DECLARATION_FEATURES_COMMAND: &str = "declaration_features";
 
 /// Version marker for declaration feature command responses.
-pub const DECLARATION_FEATURE_COMMAND_VERSION: &str = "declaration_features.v1";
+pub const DECLARATION_FEATURE_COMMAND_VERSION: &str = "declaration_features.v2";
 
 /// Name of the proof-goal feature command, as its responses carry it.
 pub const PROOF_GOAL_FEATURES_COMMAND: &str = "proof_goal_features";
@@ -173,11 +173,66 @@ pub struct RoleFeature {
     pub display: Option<String>,
 }
 
+/// What sort of Lean declaration a row describes.
+///
+/// The Lean extractor reads the kind from the declaration itself. The kinds
+/// follow Lean's constant kinds, except that a definition or theorem
+/// registered as an instance is [`Instance`](Self::Instance).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeclarationKind {
+    /// An axiom.
+    Axiom,
+    /// A definition that is not an instance.
+    Definition,
+    /// A theorem that is not an instance.
+    Theorem,
+    /// An opaque constant.
+    Opaque,
+    /// One of Lean's built-in quotient constants.
+    Quot,
+    /// An inductive type, including structures and classes.
+    Inductive,
+    /// A constructor of an inductive type.
+    Constructor,
+    /// A recursor of an inductive type.
+    Recursor,
+    /// A definition or theorem registered as an instance.
+    Instance,
+}
+
+impl DeclarationKind {
+    /// The word a row carries for this kind.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Axiom => "axiom",
+            Self::Definition => "definition",
+            Self::Theorem => "theorem",
+            Self::Opaque => "opaque",
+            Self::Quot => "quot",
+            Self::Inductive => "inductive",
+            Self::Constructor => "constructor",
+            Self::Recursor => "recursor",
+            Self::Instance => "instance",
+        }
+    }
+}
+
 /// One declaration feature row.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FeatureRow {
     /// Stable declaration identifier supplied by the extractor.
+    ///
+    /// Compare it; do not parse it. [`module`](Self::module) and
+    /// [`name`](Self::name) carry the parts a caller needs.
     pub declaration_id: String,
+    /// Dotted name of the Lean module that defines the declaration.
+    pub module: String,
+    /// Full Lean name of the declaration.
+    pub name: String,
+    /// What sort of declaration this is.
+    pub kind: DeclarationKind,
     /// Feature algorithm version for this row.
     pub feature_version: String,
     /// Opaque declaration fingerprints.
@@ -231,7 +286,52 @@ pub struct CommandResponse<Row> {
 mod tests {
     use serde_json::{json, to_value};
 
-    use super::{DeclarationFeatureRequest, ModuleSpec};
+    use super::{DeclarationFeatureRequest, DeclarationFeatureRow, DeclarationKind, ModuleSpec};
+
+    #[test]
+    fn kind_words_match_the_serialized_form() -> serde_json::Result<()> {
+        let kinds = [
+            DeclarationKind::Axiom,
+            DeclarationKind::Definition,
+            DeclarationKind::Theorem,
+            DeclarationKind::Opaque,
+            DeclarationKind::Quot,
+            DeclarationKind::Inductive,
+            DeclarationKind::Constructor,
+            DeclarationKind::Recursor,
+            DeclarationKind::Instance,
+        ];
+        for kind in kinds {
+            assert_eq!(to_value(kind)?, json!(kind.as_str()));
+        }
+        Ok(())
+    }
+
+    /// A row in the shape `DeclarationFeatures.rowPayload` writes.
+    #[test]
+    fn declaration_row_reads_the_extractor_shape() -> serde_json::Result<()> {
+        let row: DeclarationFeatureRow = serde_json::from_value(json!({
+            "declaration_id": "workspace:Example.Basic:Example.instFoo",
+            "module": "Example.Basic",
+            "name": "Example.instFoo",
+            "kind": "instance",
+            "feature_version": "features.roles.v3",
+            "fingerprints": {
+                "statement": "s",
+                "safe_binder_permutation": "p",
+                "connective_shape": "c",
+                "conclusion_shape": "k"
+            },
+            "role_features": [],
+            "binder_count": 0,
+            "low_signal_markers": [],
+            "source": null
+        }))?;
+        assert_eq!(row.module, "Example.Basic");
+        assert_eq!(row.name, "Example.instFoo");
+        assert_eq!(row.kind, DeclarationKind::Instance);
+        Ok(())
+    }
 
     fn declaration_request() -> DeclarationFeatureRequest {
         DeclarationFeatureRequest {

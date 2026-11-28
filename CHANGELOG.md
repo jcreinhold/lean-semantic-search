@@ -10,6 +10,14 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: each declaration row (`FeatureRow`) carries `module`, the module that defines the declaration; `name`, its
+  full Lean name; and `kind`, a `DeclarationKind`. Lean reads the kind from the declaration: `axiom`, `definition`,
+  `theorem`, `opaque`, `quot`, `inductive`, `constructor`, `recursor`, or `instance`, which a definition or theorem
+  registered as an instance reports. Callers read `module` and `name` instead of parsing `declaration_id`. The
+  declaration command version moves to `declaration_features.v2`; the feature version stays `features.roles.v3`.
+
 ## [0.9.0]
 
 ### Changed

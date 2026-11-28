@@ -15,4 +15,13 @@ def usesMatch (n : Nat) : Nat :=
   | 0 => 0
   | k + 1 => k
 
+-- A class, an instance of it, and an opaque constant, so the declaration rows
+-- cover the kinds a search tells apart.
+class FixtureClass (α : Type) where
+  fixtureValue : α
+
+instance natFixtureClass : FixtureClass Nat := ⟨0⟩
+
+opaque fixtureOpaque : Nat
+
 end LeanSemanticSearchTest.Fixtures

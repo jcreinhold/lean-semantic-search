@@ -17,13 +17,14 @@ carries the vocabulary a consumer reasons in.
 | --- | --- |
 | Opaque-key postings, per-key fanout counts, the document total | Persistent layer (`Corpus`) |
 | The feature rows needed to rebuild a corpus member into an anchor | Persistent layer (`Corpus`) |
-| Declaration text, module / kind / origin display fields | Consumer |
+| Declaration text, origin and other display fields | Consumer |
 | Provenance meaning, corpus identity, labels, freshness | Consumer |
 | Evidence modes, probe / verification, audit and review policy | Consumer |
 
-A store holds opaque equality tokens and the rows behind them, nothing a caller would render. A `Corpus` answers "who
-carries this key, and how many", and "give me this member's feature row"; it is never asked what a key means, where a
-corpus came from, or how a candidate should be displayed.
+A store holds opaque equality tokens and the rows behind them, nothing a caller would render. A row names its
+declaration's module, full name and kind, so a store that rebuilds rows keeps those three; how to show them is the
+consumer's choice. A `Corpus` answers "who carries this key, and how many", and "give me this member's feature row"; it
+is never asked what a key means, where a corpus came from, or how a candidate should be displayed.
 
 ## Why ranking needs no candidate hydration
 

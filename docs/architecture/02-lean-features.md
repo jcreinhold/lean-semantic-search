@@ -9,7 +9,7 @@ are traversed, how binders are scheduled, or how feature keys are encoded.
 | --- | --- |
 | `Canonical` | Expression traversal, universe normalization, binder scheduling, connective normalization, and fingerprint keys. |
 | `RoleFeatures` | Role assignment, broad-head marking, low-signal markers, and role-key encoding. |
-| `LeanCompat` | The only code that names volatile Lean internals: module import, declaration enumeration, generated/private filtering, source-range lookup, source elaboration, info-tree walks, and tactic proof-state selection. It returns owned records, never a `Lean.Expr`. |
+| `LeanCompat` | The only code that names volatile Lean internals: module import, declaration enumeration, generated/private filtering, kind lookup, source-range lookup, source elaboration, info-tree walks, and tactic proof-state selection. It returns owned records, never a `Lean.Expr`. |
 | `ModuleExtraction` | Parsing the declaration request and handing it to `LeanCompat.collectDeclSources`. |
 | `DeclarationFeatures` | Combining accepted declarations with canonical fingerprints and role features. |
 | `GoalFeatures` | Computing the same semantic facts from an open proof goal's local context and target expression. |
@@ -30,6 +30,8 @@ search path or rebuilds it from the process environment.
 Declaration extraction imports requested modules, filters declarations, opens each declaration type with
 `forallTelescope`, and emits:
 
+- the module that defines the declaration, its full name, and its kind, read from the declaration; a definition or
+  theorem registered as an instance reports `instance`;
 - opaque canonical fingerprints;
 - role-aware semantic features;
 - a top-level binder count;

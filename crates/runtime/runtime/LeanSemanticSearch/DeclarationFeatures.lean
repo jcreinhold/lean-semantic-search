@@ -44,6 +44,9 @@ def rowPayload
   let source? := ModuleExtraction.sourceSpanJson? declaration.range?
   Json.mkObj
     [ ("declaration_id", Json.str declaration.declarationId)
+    , ("module", Json.str declaration.module.toString)
+    , ("name", Json.str declaration.name.toString)
+    , ("kind", Json.str declaration.kind.label)
     , ("feature_version", Json.str JsonSupport.semanticFeatureVersion)
     , ("fingerprints", fingerprints.toJson)
     , ("role_features", RoleFeatures.featuresJson roleFeatures)

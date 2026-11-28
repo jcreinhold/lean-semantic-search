@@ -134,6 +134,40 @@ private unsafe def testDeclarationFeatures : IO Unit := do
   require (← arrField emptyResponse "rows").isEmpty "explicit empty declaration selection must return no rows"
   require (← arrField emptyResponse "diagnostics").isEmpty "empty selection is valid, not an error"
 
+-- Each row names its declaration, the module that defines it, and its kind,
+-- which comes from the declaration itself: an instance says so even though Lean
+-- stores it as a definition.
+private unsafe def testDeclarationIdentity : IO Unit := do
+  let request :=
+    Json.mkObj
+      [ ("modules", Json.arr #[Json.mkObj [("module", Json.str "LeanSemanticSearchTest.Fixtures")]])
+      , ("include_generated", Json.bool true)
+      ]
+  let response ← parseJson (← LeanSemanticSearch.Capability.declarationFeatures request.compress)
+  let rows ← arrField response "rows"
+  let expected :=
+    #[ ("featureFixture", "theorem")
+     , ("usesMatch", "definition")
+     , ("FixtureClass", "inductive")
+     , ("FixtureClass.mk", "constructor")
+     , ("FixtureClass.rec", "recursor")
+     , ("FixtureClass.fixtureValue", "definition")
+     , ("natFixtureClass", "instance")
+     , ("fixtureOpaque", "opaque")
+     ]
+  for (short, kind) in expected do
+    let name := s!"LeanSemanticSearchTest.Fixtures.{short}"
+    let some row ← rows.findM? fun row => return (← strField row "name") == name
+      | fail s!"no declaration row is named {name}"
+    let found ← strField row "kind"
+    require (found == kind) s!"{name} should have kind {kind}, not {found}"
+    require
+      ((← strField row "module") == "LeanSemanticSearchTest.Fixtures")
+      s!"{name} should name the module that defines it"
+    require
+      ((← strField row "declaration_id").endsWith s!":{name}")
+      s!"{name} should end its declaration id"
+
 private unsafe def compileSentinelModule (dir : System.FilePath) (moduleName : Name) : IO Unit := do
   let stem := moduleName.toString
   let sourcePath := (dir / stem).withExtension "lean"
@@ -352,6 +386,7 @@ unsafe def main (_args : List String) : IO UInt32 := do
   testGoldenFingerprints
   testGeneratedFiltering
   testDeclarationFeatures
+  testDeclarationIdentity
   testDeclarationFeaturesPreservesAmbientSearchPath
   testProofGoalFeatures
   testProofGoalFeaturesPreservesAmbientSearchPath

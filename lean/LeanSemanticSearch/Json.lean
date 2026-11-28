@@ -17,7 +17,7 @@ def schemaVersion : String := "lean-semantic-search.capability.v1"
 
 def semanticFeatureVersion : String := "features.roles.v3"
 
-def declarationFeatureCommandVersion : String := "declaration_features.v1"
+def declarationFeatureCommandVersion : String := "declaration_features.v2"
 
 def proofGoalFeatureCommandVersion : String := "proof_goal_features.v1"
 

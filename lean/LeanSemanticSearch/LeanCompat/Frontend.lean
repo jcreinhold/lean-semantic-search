@@ -85,6 +85,23 @@ private def spanOfRanges (ranges : DeclarationRanges) : SourceSpan :=
 private def declarationId (origin module : String) (declName : Name) : String :=
   s!"{origin}:{module}:{declName}"
 
+/-- Read the kind from the constant itself. The instance attribute wins over the
+    stored constant kind, so an instance never reports `definition` or
+    `theorem`. -/
+private def kindOfConstant (info : ConstantInfo) : MetaM DeclarationKind := do
+  if ← isInstance info.name then
+    return .inst
+  pure <|
+    match info with
+    | .axiomInfo _ => .axiom
+    | .defnInfo _ => .defn
+    | .thmInfo _ => .thm
+    | .opaqueInfo _ => .opaque
+    | .quotInfo _ => .quot
+    | .inductInfo _ => .induct
+    | .ctorInfo _ => .ctor
+    | .recInfo _ => .recursor
+
 private def collectModuleDeclSources (req : ImportRequest) (moduleRef : ModuleRef) :
     MetaM (Array DeclSource) := do
   let env ← getEnv
@@ -104,6 +121,9 @@ private def collectModuleDeclSources (req : ImportRequest) (moduleRef : ModuleRe
     let statement ← statementOfConstant constInfo
     sources := sources.push
       { declarationId := declarationId moduleRef.origin moduleRef.module declName
+        module := moduleName
+        name := declName
+        kind := ← kindOfConstant constInfo
         statement
         range? := range?.map spanOfRanges
         generated }
@@ -132,8 +152,8 @@ private def moduleNamesJson (modules : Array ModuleRef) : Json :=
     before invoking this function. This function imports against the current
     search path and never calls `initSearchPath` or rebuilds the path from
     `LEAN_PATH`. Hides the environment layout, declaration-range lookup, the
-    generated/private classification, and the `Expr`→`StatementShape`
-    translation. -/
+    generated/private classification, the kind lookup, and the
+    `Expr`→`StatementShape` translation. -/
 unsafe def collectDeclSources (req : ImportRequest) : IO (Except CompatError (Array DeclSource)) := do
   Lean.enableInitializersExecution
   let imports := uniqueModuleImports req.modules
