@@ -11,8 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::{Command, ExitStatus, Stdio};
+use std::time::Duration;
 #[cfg(unix)]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[cfg(unix)]
 use lean_toolchain::process_group::OwnedCommandGroup;
@@ -32,9 +33,6 @@ const PACKAGE_NAME: &str = "lean-semantic-search";
 const MATERIALIZED_PACKAGE_NAME: &str = "lean_semantic_search";
 /// The driver's run file at the package root. It imports the driver module.
 const DRIVER_FILE_NAME: &str = "LeanSemanticSearchDriver.lean";
-/// Limit on one Lake run, and on the wait for the cache entry's lock.
-#[cfg(unix)]
-const LAKE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Time a stopped Lake run has to exit before the call gives up on it.
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -67,6 +65,10 @@ pub struct SemanticSearchRuntimeBuild {
     /// Lean sysroot whose `bin/lake` runs the build, with `LEAN_SYSROOT` set
     /// to it.
     pub lean_sysroot: PathBuf,
+    /// Limit on the wait for the cache entry's lock, and on the Lake run that
+    /// follows, each on its own. A Lake run past it is stopped with its
+    /// process group.
+    pub timeout: Duration,
 }
 
 /// Request to materialize the packaged runtime as a Lake source package.
@@ -257,7 +259,8 @@ enum ErrorKind {
 enum LakeOutcome {
     Failed(ExitStatus),
     Cancelled,
-    TimedOut,
+    /// The run reached the caller's limit.
+    TimedOut(Duration),
     DidNotStop,
 }
 
@@ -267,11 +270,7 @@ impl std::fmt::Display for LakeOutcome {
         match self {
             Self::Failed(status) => write!(formatter, "failed with {status}"),
             Self::Cancelled => formatter.write_str("was cancelled and stopped"),
-            Self::TimedOut => write!(
-                formatter,
-                "ran past its {} s limit and was stopped",
-                LAKE_TIMEOUT.as_secs()
-            ),
+            Self::TimedOut(limit) => write!(formatter, "ran past its {limit:?} limit and was stopped"),
             Self::DidNotStop => write!(
                 formatter,
                 "did not stop within {} s of a stop request and may still run",
@@ -287,8 +286,8 @@ impl std::fmt::Display for LakeOutcome {
 /// `lake build LeanSemanticSearch` there with the Lake of `lean_sysroot`. A
 /// file lock on the cache entry makes calls on one cache take turns. Nothing
 /// may load the modules while a build runs, so a host builds before it serves
-/// and then uses [`open`]. The Lake run has a two-minute limit, and
-/// `cancelled` stops it sooner.
+/// and then uses [`open`]. The input's `timeout` limits the wait for the lock
+/// and the Lake run, and `cancelled` stops either sooner.
 ///
 /// # Errors
 ///
@@ -302,7 +301,8 @@ pub fn build(input: SemanticSearchRuntimeBuild, cancelled: impl Fn() -> bool) ->
 ///
 /// Lake decides whether the modules are current: this runs
 /// `lake build --no-build LeanSemanticSearch`, which builds nothing. If the
-/// cache entry is missing, this writes its source files first.
+/// cache entry is missing, this writes its source files first. The input's
+/// `timeout` limits the wait for the lock and the Lake run.
 ///
 /// # Errors
 ///
@@ -322,14 +322,15 @@ fn run_in_package(
     ensure_runtime_payload_source(Path::new(RUNTIME_SOURCE_ROOT))?;
     let provenance = SemanticSearchRuntimeProvenance::new(&input.toolchain_label);
     let request = source_package_request(input.cache_root, &input.toolchain_label, &provenance)?;
-    with_materialized_source_package(&request, LAKE_TIMEOUT, cancelled, |materialized| {
+    let timeout = input.timeout;
+    with_materialized_source_package(&request, timeout, cancelled, |materialized| {
         let package_root = canonicalize(&materialized.project_root, "resolve semantic-search runtime package")?;
         let mut lake = Command::new(input.lean_sysroot.join("bin/lake"));
         lake.env("LEAN_SYSROOT", &input.lean_sysroot)
             .args(args)
             .current_dir(&package_root);
         let command = args.join(" ");
-        let status = run_lake(lake, &command, &package_root, cancelled)?;
+        let status = run_lake(lake, &command, &package_root, timeout, cancelled)?;
         if status.code() == Some(3) && args.contains(&"--no-build") {
             return Err(ErrorKind::NeedsBuild { package_root }.into());
         }
@@ -351,12 +352,14 @@ fn run_in_package(
 }
 
 /// Run Lake in its own process group with output to the package's log, and
-/// return its exit status. A timeout or cancellation stops the whole group.
+/// return its exit status. Passing `limit`, or cancellation, stops the whole
+/// group.
 #[cfg(unix)]
 fn run_lake(
     mut lake: Command,
     command: &str,
     package_root: &Path,
+    limit: Duration,
     cancelled: &impl Fn() -> bool,
 ) -> Result<ExitStatus, ErrorKind> {
     let spawn_error = |source| ErrorKind::Spawn {
@@ -388,8 +391,8 @@ fn run_lake(
             None => {
                 let reason = if cancelled() {
                     Some(Some(LakeOutcome::Cancelled))
-                } else if started.elapsed() >= LAKE_TIMEOUT {
-                    Some(Some(LakeOutcome::TimedOut))
+                } else if started.elapsed() >= limit {
+                    Some(Some(LakeOutcome::TimedOut(limit)))
                 } else {
                     group.cleanup_pending().then_some(None)
                 };
@@ -810,12 +813,15 @@ mod tests {
         Ok(root.join("sysroot"))
     }
 
+    /// A build request on the test's cache with a limit no test reaches by
+    /// accident.
     #[cfg(unix)]
     fn runtime_build(root: &Path, lean_sysroot: PathBuf) -> super::SemanticSearchRuntimeBuild {
         super::SemanticSearchRuntimeBuild {
             cache_root: root.join("cache"),
             toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
             lean_sysroot,
+            timeout: std::time::Duration::from_secs(120),
         }
     }
 
@@ -900,6 +906,64 @@ mod tests {
         canceller.join().map_err(|_| "canceller panicked".to_owned())?;
         assert!(error.to_string().contains("was cancelled and stopped"), "{error}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_callers_timeout_stops_a_running_lake() -> Result<(), String> {
+        let temp = temp_cache()?;
+        let slow = fake_sysroot(temp.path(), "sleep 30")?;
+        let mut input = runtime_build(temp.path(), slow);
+        input.timeout = std::time::Duration::from_millis(300);
+        let started = std::time::Instant::now();
+        let error = super::build(input, || false).err().ok_or("the run times out")?;
+        assert!(!error.needs_build());
+        assert!(
+            error.to_string().contains("ran past its 300ms limit and was stopped"),
+            "{error}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        Ok(())
+    }
+
+    /// While one build holds the cache entry, another gives up on the lock
+    /// when its own timeout passes.
+    #[test]
+    #[cfg(unix)]
+    fn the_callers_timeout_limits_the_wait_for_the_lock() -> Result<(), String> {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let temp = temp_cache()?;
+        let running = temp.path().join("lake-is-running");
+        let holder = fake_sysroot(
+            &temp.path().join("holder"),
+            &format!("touch '{}'; sleep 30", running.display()),
+        )?;
+        let input = runtime_build(temp.path(), holder);
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = Arc::clone(&stop);
+        let first = thread::spawn(move || super::build(input, || signal.load(Ordering::SeqCst)).map(|_| ()));
+        let waited = std::time::Instant::now();
+        while !running.exists() && waited.elapsed() < std::time::Duration::from_secs(10) {
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let mut second = runtime_build(temp.path(), temp.path().join("unused-sysroot"));
+        second.timeout = std::time::Duration::from_millis(300);
+        let second = super::build(second, || false);
+        stop.store(true, Ordering::SeqCst);
+        let first = first.join().map_err(|_| "the first build panicked".to_owned())?;
+        assert!(running.exists(), "the first build never ran Lake");
+        assert!(
+            matches!(
+                &second,
+                Err(Error(ErrorKind::SourcePackage {
+                    source: lean_toolchain::SourcePackageError::Io { source, .. },
+                })) if source.kind() == std::io::ErrorKind::TimedOut
+            ),
+            "{second:?}"
+        );
+        assert!(first.is_err(), "the first build was cancelled");
         Ok(())
     }
 

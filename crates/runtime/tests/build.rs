@@ -174,6 +174,7 @@ fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::E
             cache_root: cache_root.to_path_buf(),
             toolchain_label: toolchain.clone(),
             lean_sysroot: sysroot.clone(),
+            timeout: std::time::Duration::from_secs(120),
         };
         let unbuilt = open(input.clone());
         assert!(

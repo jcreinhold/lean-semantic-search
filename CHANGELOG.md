@@ -36,6 +36,9 @@ must have a corresponding `## [X.Y.Z]` section here.
   `theorem`, `opaque`, `quot`, `inductive`, `constructor`, `recursor`, or `instance`, which a definition or theorem
   registered as an instance reports. Callers read `module` and `name` instead of parsing `declaration_id`. The
   declaration command version moves to `declaration_features.v2`; the feature version stays `features.roles.v3`.
+- Breaking: `SemanticSearchRuntimeBuild` has a `timeout` field in place of the fixed two-minute limit. It limits the
+  wait for the cache entry's lock and, on its own, the Lake run of `build` or `open`; a Lake run past it is stopped with
+  its process group, and the error names the limit.
 
 ## [0.9.0]
 

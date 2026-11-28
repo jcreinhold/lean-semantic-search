@@ -113,9 +113,10 @@ steps:
   See `docs/architecture/04-persistence.md`.
 - `runtime`: ships the Lean package to hosts. Hides the payload under `crates/runtime/runtime/` (a copy of the runtime
   subset of `lean/`), its source digest, cache materialization, and the `lake build` it runs. `build` builds the
-  package; `open` asks Lake, with `--no-build`, whether the modules are current. Hosts build before they serve, then
-  open, and get the package root, the built module directory, the driver's run file, and provenance. A change to a
-  payload file under `lean/` must be copied there and the digest recomputed; see `lean/VENDORING.md`.
+  package; `open` asks Lake, with `--no-build`, whether the modules are current. Both stop Lake at the caller's
+  `timeout`. Hosts build before they serve, then open, and get the package root, the built module directory, the
+  driver's run file, and provenance. A change to a payload file under `lean/` must be copied there and the digest
+  recomputed; see `lean/VENDORING.md`.
 
 **The Lean definitions and Rust constants must stay in lockstep.** The command names and versions in
 `crates/contract/src/lib.rs` match their Lean mirrors in `Json.lean` and `Canonical.version`, and the JSON shapes the

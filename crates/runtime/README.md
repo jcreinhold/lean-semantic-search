@@ -17,6 +17,7 @@ gives its command line, request and reply.
 
 ```rust
 use std::path::PathBuf;
+use std::time::Duration;
 
 use lean_semantic_search_runtime::{SemanticSearchRuntimeBuild, build, open};
 
@@ -24,6 +25,7 @@ let input = SemanticSearchRuntimeBuild {
     cache_root: PathBuf::from("/path/to/host-owned/semantic-runtime-cache"),
     toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
     lean_sysroot: PathBuf::from("/path/to/elan/toolchain"),
+    timeout: Duration::from_secs(600),
 };
 // Once, before serving:
 build(input.clone(), || false)?;
@@ -38,9 +40,10 @@ let driver = runtime.driver();
 The cache entry is keyed by the runtime source digest and sanitized toolchain label. Callers own the cache root; this
 crate owns everything below it.
 
-`build` and `open` run on Unix. `build` runs `lake build LeanSemanticSearch` in its own process group with a two-minute
-limit; a timeout or the cancellation predicate stops the whole group. A file lock on the cache entry makes calls on one
-cache take turns. Nothing may load the modules while a build runs, so a host builds before it serves. `open` runs
+`build` and `open` run on Unix. `build` runs `lake build LeanSemanticSearch` in its own process group; passing the
+input's `timeout`, or the cancellation predicate, stops the whole group. A file lock on the cache entry makes calls on
+one cache take turns, and `timeout` limits the wait for it on its own, so one call may wait that long and then run Lake
+that long. Nothing may load the modules while a build runs, so a host builds before it serves. `open` runs
 `lake build --no-build LeanSemanticSearch`, which builds nothing: Lake decides whether the modules are current, and
 `Error::needs_build` reports when they are not. Lake's output goes to `lake-output.log` in the package root, and an
 error message ends with its last 2,000 characters.
