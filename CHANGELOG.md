@@ -10,6 +10,8 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+## [0.10.0]
+
 ### Added
 
 - The runtime ships a Lean driver. A host runs `lean --run <driver> SETUP REQUEST` with

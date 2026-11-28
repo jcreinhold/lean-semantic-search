@@ -108,7 +108,7 @@ checksum = "0fdb470df17bb0ecda71e4f37035267ca4cb9175996ae1cc5e8c3a256c084d75"
 
 [[package]]
 name = "lean-semantic-search-contract"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "lean-semantic-search-retrieval"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "lean-semantic-search-contract",
  "serde",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "lean-semantic-search-runtime"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "lean-semantic-search-contract",
  "lean-toolchain",
