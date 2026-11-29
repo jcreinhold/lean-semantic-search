@@ -18,9 +18,9 @@ process, the search path, any index, and what it shows.
 
 ```toml
 [dependencies]
-lean-semantic-search-contract = "0.11"
-lean-semantic-search-retrieval = "0.11"
-lean-semantic-search-runtime = "0.11"
+lean-semantic-search-contract = "0.12"
+lean-semantic-search-retrieval = "0.12"
+lean-semantic-search-runtime = "0.12"
 ```
 
 The runtime needs a Lean toolchain, such as one that [elan](https://github.com/leanprover/elan) installs. Its `build`
@@ -58,7 +58,7 @@ fn search(driver_stdout: &[u8], lexical: &[LexicalHit]) -> Result<Vec<MergedHit>
 
 | lean-semantic-search | `lean-toolchain` (lean-rs) | Lean | Rust |
 | --- | --- | --- | --- |
-| 0.11.0 | 0.14 | 4.36.0, from `lean/lean-toolchain`, which CI tests | 1.94 or later |
+| 0.12.0 | 0.15 | 4.36.0, from `lean/lean-toolchain`, which CI tests | 1.94 or later |
 
 Use the three crates at one version: retrieval reads the contract's rows, and the contract checks the reply of the
 runtime's driver against its own versions.
