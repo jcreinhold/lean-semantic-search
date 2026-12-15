@@ -8,7 +8,7 @@ no Lean process; the host runs the driver.
 
 ```toml
 [dependencies]
-lean-semantic-search-runtime = "0.12"
+lean-semantic-search-runtime = "0.13"
 ```
 
 ```rust
@@ -21,7 +21,7 @@ use lean_semantic_search_runtime::{SemanticSearchRuntimeBuild, build, open};
 let sysroot = PathBuf::from("/path/to/elan/toolchain");
 let input = SemanticSearchRuntimeBuild {
     cache_root: PathBuf::from("/path/to/host-owned/semantic-runtime-cache"),
-    toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
+    toolchain_label: "leanprover/lean4:v4.37.0".to_owned(),
     lean_sysroot: sysroot.clone(),
     timeout: Duration::from_secs(600),
 };

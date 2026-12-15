@@ -88,7 +88,7 @@ private def declarationId (origin module : String) (declName : Name) : String :=
 /-- Read the kind from the constant itself. The instance attribute wins over the
     stored constant kind, so an instance never reports `definition` or
     `theorem`. -/
-private def kindOfConstant (info : ConstantInfo) : MetaM DeclarationKind := do
+def kindOfConstant (info : ConstantInfo) : MetaM DeclarationKind := do
   if ← isInstance info.name then
     return .inst
   pure <|

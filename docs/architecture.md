@@ -65,7 +65,7 @@ binder's type. A head too common to narrow a search, such as `Eq` or `And`, also
 | Alpha-equivalent statements share their fingerprints | `testCanonicalAlphaStability` |
 | A fixed statement keeps its golden keys; a change to them moves `canonical.expr.v3` | `testGoldenFingerprints` |
 | Generated declarations, such as matchers, are skipped unless asked for | `testGeneratedFiltering` |
-| A row names its module and full name, and its id ends with `:<name>`; Lean reads the kind, and an instance says `instance` | `testDeclarationIdentity` |
+| A row names its module and full name, and its id ends with `:<name>`. `LeanCompat.kindOfConstant` reports `instance` for a registered instance | `testDeclarationIdentity` |
 | Rows carry no raw expression and no printed goal | `testDeclarationFeatures`, `testProofGoalFeatures` |
 | The commands keep the caller's search path | `testDeclarationFeaturesPreservesAmbientSearchPath`, `testProofGoalFeaturesPreservesAmbientSearchPath` |
 | Each setup field takes effect, and a failed one is an error, never a fallback to the header or the search path | `testProofGoalSetupControls` |

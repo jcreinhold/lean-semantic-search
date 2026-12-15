@@ -175,7 +175,7 @@ fn build_and_open_against_explicit_sysroot() -> Result<(), Box<dyn std::error::E
         return Err("LEAN_SEMANTIC_SEARCH_RUNTIME_SYSROOT must be absolute".into());
     }
     let toolchain = std::env::var("LEAN_SEMANTIC_SEARCH_RUNTIME_TOOLCHAIN")
-        .unwrap_or_else(|_| "leanprover/lean4:v4.36.0".to_owned());
+        .unwrap_or_else(|_| "leanprover/lean4:v4.37.0".to_owned());
     let reply = with_build_cache(tempfile::tempdir()?, |cache_root| {
         let input = SemanticSearchRuntimeBuild {
             cache_root: cache_root.to_path_buf(),

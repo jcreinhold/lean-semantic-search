@@ -10,6 +10,22 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+## [0.13.0]
+
+### Added
+
+- Lean callers can use `LeanSemanticSearch.LeanCompat.kindOfConstant` to classify declarations exactly as search does.
+
+### Changed
+
+- Breaking: the Lean package now targets Lean 4.37.0 only. The runtime uses `lean-toolchain` 0.16.0.
+- The classifier export and Lake version bump change the runtime source digest. Fingerprints, command
+  formats and ranking stay the same.
+
+### Internal
+
+- `cargo deny` rejects `lean-toolchain` and `lean-rs-abi` below 0.16 so older SDK types cannot enter the build.
+
 ## [0.12.0]
 
 ### Changed

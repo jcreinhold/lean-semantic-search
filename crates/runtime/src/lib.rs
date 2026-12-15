@@ -53,7 +53,7 @@ const LAKE_DETAIL_CHARS: usize = 2000;
 
 /// Digest of the runtime Lean payload, using the file-set rule in
 /// `lean/VENDORING.md`.
-pub const RUNTIME_SOURCE_DIGEST: &str = "92b3a6887bdad5ffd9239b615c2fab361749f682103df161daab07aa1f5201cd";
+pub const RUNTIME_SOURCE_DIGEST: &str = "99e9ee4fdd192e01206c5a5bf787bd517682fd44904ef015de2365c21d21db6d";
 /// Lean library and root module name owned by the runtime payload.
 pub const LIBRARY_NAME: &str = "LeanSemanticSearch";
 
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn materialization_writes_toolchain_and_provenance() -> Result<(), String> {
         let temp = temp_cache()?;
-        let toolchain = "leanprover/lean4:v4.36.0".to_owned();
+        let toolchain = "leanprover/lean4:v4.37.0".to_owned();
         let package = materialize_source_package(SemanticSearchSourcePackageRequest {
             cache_root: temp.path().to_path_buf(),
             toolchain_label: toolchain.clone(),
@@ -819,7 +819,7 @@ mod tests {
         let temp = temp_cache()?;
         let request = SemanticSearchSourcePackageRequest {
             cache_root: temp.path().to_path_buf(),
-            toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
+            toolchain_label: "leanprover/lean4:v4.37.0".to_owned(),
         };
         let first = materialize_source_package(request.clone()).map_err(|error| error.to_string())?;
         let marker = first.project_root.join("warm-marker");
@@ -835,7 +835,7 @@ mod tests {
         let temp = temp_cache()?;
         let request = SemanticSearchSourcePackageRequest {
             cache_root: temp.path().to_path_buf(),
-            toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
+            toolchain_label: "leanprover/lean4:v4.37.0".to_owned(),
         };
         let first = materialize_source_package(request.clone()).map_err(|error| error.to_string())?;
         let marker = first.project_root.join("warm-marker");
@@ -890,7 +890,7 @@ mod tests {
     fn runtime_build(root: &Path, lean_sysroot: PathBuf) -> super::SemanticSearchRuntimeBuild {
         super::SemanticSearchRuntimeBuild {
             cache_root: root.join("cache"),
-            toolchain_label: "leanprover/lean4:v4.36.0".to_owned(),
+            toolchain_label: "leanprover/lean4:v4.37.0".to_owned(),
             lean_sysroot,
             timeout: std::time::Duration::from_secs(120),
         }
@@ -1121,7 +1121,7 @@ mod tests {
     fn concurrent_materialization_serializes_same_entry() -> Result<(), String> {
         let temp = temp_cache()?;
         let cache_root = temp.path().to_path_buf();
-        let toolchain = "leanprover/lean4:v4.36.0".to_owned();
+        let toolchain = "leanprover/lean4:v4.37.0".to_owned();
         let handles = (0..8)
             .map(|_| {
                 let cache_root = cache_root.clone();
