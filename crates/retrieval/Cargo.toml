@@ -14,9 +14,5 @@ lean-semantic-search-contract = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
-
-[lib]
-doctest = false
-
 [lints]
 workspace = true

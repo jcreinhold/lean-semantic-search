@@ -19,8 +19,8 @@ must have a corresponding `## [X.Y.Z]` section here.
 ### Changed
 
 - Breaking: the Lean package now targets Lean 4.37.0 only. The runtime uses `lean-toolchain` 0.16.0.
-- The classifier export and Lake version bump change the runtime source digest. Fingerprints, command
-  formats and ranking stay the same.
+- The classifier export and Lake version bump change the runtime source digest. Fingerprints, command formats and
+  ranking stay the same.
 
 ### Internal
 
