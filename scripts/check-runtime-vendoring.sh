@@ -52,8 +52,7 @@ for required in \
 	README.md \
 	VENDORING.md \
 	LICENSE-APACHE \
-	LICENSE-MIT
-do
+	LICENSE-MIT; do
 	if [[ ! -f "$RUNTIME_ROOT/$required" ]]; then
 		printf 'runtime payload is missing required path: %s\n' "$required" >&2
 		exit 1
@@ -65,8 +64,7 @@ for excluded in \
 	lean-toolchain \
 	Main.lean \
 	LeanSemanticSearchTest.lean \
-	LeanSemanticSearchTest
-do
+	LeanSemanticSearchTest; do
 	if [[ -e "$RUNTIME_ROOT/$excluded" ]]; then
 		printf 'runtime payload unexpectedly contains excluded path: %s\n' "$excluded" >&2
 		exit 1
@@ -74,8 +72,7 @@ do
 done
 
 if find "$RUNTIME_ROOT" \( -name '*.olean' -o -name '*.ilean' -o -name '*.c' -o -name '*.so' -o -name '*.dylib' \) -print -quit |
-	grep -q .
-then
+	grep -q .; then
 	printf 'runtime payload unexpectedly contains build artifacts\n' >&2
 	exit 1
 fi
@@ -91,8 +88,7 @@ for required in \
 	runtime/README.md \
 	runtime/VENDORING.md \
 	runtime/LICENSE-APACHE \
-	runtime/LICENSE-MIT
-do
+	runtime/LICENSE-MIT; do
 	if ! printf '%s\n' "$package_list" | grep -Fxq "$required"; then
 		printf 'cargo package output is missing runtime payload path: %s\n' "$required" >&2
 		exit 1
