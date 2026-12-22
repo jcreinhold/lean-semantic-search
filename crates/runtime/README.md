@@ -8,7 +8,7 @@ no Lean process; the host runs the driver.
 
 ```toml
 [dependencies]
-lean-semantic-search-runtime = "0.13"
+lean-semantic-search-runtime = "0.14"
 ```
 
 ```rust

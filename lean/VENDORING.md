@@ -40,4 +40,4 @@ recorded value does not cover itself. Compute it from the repository root:
 } | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256
 ```
 
-`runtime_source_digest`: `99e9ee4fdd192e01206c5a5bf787bd517682fd44904ef015de2365c21d21db6d`
+`runtime_source_digest`: `213dd5372fffa6a1d08f4ea1c9804b09af21bdb6a9b85bc2a37a1de584e81223`

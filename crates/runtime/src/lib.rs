@@ -53,7 +53,7 @@ const LAKE_DETAIL_CHARS: usize = 2000;
 
 /// Digest of the runtime Lean payload, using the file-set rule in
 /// `lean/VENDORING.md`.
-pub const RUNTIME_SOURCE_DIGEST: &str = "99e9ee4fdd192e01206c5a5bf787bd517682fd44904ef015de2365c21d21db6d";
+pub const RUNTIME_SOURCE_DIGEST: &str = "213dd5372fffa6a1d08f4ea1c9804b09af21bdb6a9b85bc2a37a1de584e81223";
 /// Lean library and root module name owned by the runtime payload.
 pub const LIBRARY_NAME: &str = "LeanSemanticSearch";
 

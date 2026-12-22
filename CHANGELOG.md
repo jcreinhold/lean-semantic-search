@@ -10,6 +10,15 @@ must have a corresponding `## [X.Y.Z]` section here.
 
 ## [Unreleased]
 
+## [0.14.0]
+
+### Changed
+
+- Breaking: the runtime now accepts `SourcePackageError` from `lean-toolchain` 0.17.0 in its `From` implementation.
+  Callers that use this conversion must update their direct dependency too.
+- The Lake package version changes the runtime source digest. Lean stays at 4.37.0 and the feature and ranking
+  versions are unchanged.
+
 ## [0.13.0]
 
 ### Added
