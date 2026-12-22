@@ -9,7 +9,7 @@ keys. `SemanticIndex` ranks rows the caller holds in memory, and a caller's own 
 
 ```toml
 [dependencies]
-lean-semantic-search-retrieval = "0.14"
+lean-semantic-search-retrieval = "0.15"
 ```
 
 ```rust

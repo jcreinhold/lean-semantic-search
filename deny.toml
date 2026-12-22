@@ -57,9 +57,9 @@ allow = []
 # 0.x, so each minor line breaks the last: if a consumer not yet upgraded drags
 # an older copy into the graph beside the crates this workspace builds against,
 # their shared types stop unifying and the build fails with a deep E0308.
-# Denying anything below 0.16 makes that partial upgrade fail
+# Denying anything below 0.18 makes that partial upgrade fail
 # `cargo deny check` by name instead. Raise the floor with each lean-rs minor.
-deny = [{ name = "lean-rs-abi", version = "<0.16" }, { name = "lean-toolchain", version = "<0.16" }]
+deny = [{ name = "lean-rs-abi", version = "<0.18" }, { name = "lean-toolchain", version = "<0.18" }]
 highlight = "all"
 multiple-versions = "warn"
 skip = []
